@@ -16,8 +16,12 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
-import { Route as LayoutItemsRouteImport } from './routes/_layout/items'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
+import { Route as LayoutSitesIndexRouteImport } from './routes/_layout/sites/index'
+import { Route as LayoutApiKeysIndexRouteImport } from './routes/_layout/api-keys/index'
+import { Route as LayoutSitesSiteIdIndexRouteImport } from './routes/_layout/sites/$siteId/index'
+import { Route as LayoutSitesSiteIdAccountsAccountIdIndexRouteImport } from './routes/_layout/sites/$siteId/accounts/$accountId/index'
+import { Route as LayoutSitesSiteIdAccountsAccountIdBrowserRouteImport } from './routes/_layout/sites/$siteId/accounts/$accountId/browser'
 
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
@@ -53,26 +57,52 @@ const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => LayoutRoute,
 } as any)
-const LayoutItemsRoute = LayoutItemsRouteImport.update({
-  id: '/items',
-  path: '/items',
-  getParentRoute: () => LayoutRoute,
-} as any)
 const LayoutAdminRoute = LayoutAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutSitesIndexRoute = LayoutSitesIndexRouteImport.update({
+  id: '/sites/',
+  path: '/sites/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutApiKeysIndexRoute = LayoutApiKeysIndexRouteImport.update({
+  id: '/api-keys/',
+  path: '/api-keys/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutSitesSiteIdIndexRoute = LayoutSitesSiteIdIndexRouteImport.update({
+  id: '/sites/$siteId/',
+  path: '/sites/$siteId/',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutSitesSiteIdAccountsAccountIdIndexRoute =
+  LayoutSitesSiteIdAccountsAccountIdIndexRouteImport.update({
+    id: '/sites/$siteId/accounts/$accountId/',
+    path: '/sites/$siteId/accounts/$accountId/',
+    getParentRoute: () => LayoutRoute,
+  } as any)
+const LayoutSitesSiteIdAccountsAccountIdBrowserRoute =
+  LayoutSitesSiteIdAccountsAccountIdBrowserRouteImport.update({
+    id: '/sites/$siteId/accounts/$accountId/browser',
+    path: '/sites/$siteId/accounts/$accountId/browser',
+    getParentRoute: () => LayoutRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
+  '/': typeof LayoutIndexRoute
   '/login': typeof LoginRoute
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/admin': typeof LayoutAdminRoute
-  '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
-  '/': typeof LayoutIndexRoute
+  '/api-keys/': typeof LayoutApiKeysIndexRoute
+  '/sites/': typeof LayoutSitesIndexRoute
+  '/sites/$siteId/': typeof LayoutSitesSiteIdIndexRoute
+  '/sites/$siteId/accounts/$accountId/browser': typeof LayoutSitesSiteIdAccountsAccountIdBrowserRoute
+  '/sites/$siteId/accounts/$accountId/': typeof LayoutSitesSiteIdAccountsAccountIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -80,9 +110,13 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/admin': typeof LayoutAdminRoute
-  '/items': typeof LayoutItemsRoute
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
+  '/api-keys': typeof LayoutApiKeysIndexRoute
+  '/sites': typeof LayoutSitesIndexRoute
+  '/sites/$siteId': typeof LayoutSitesSiteIdIndexRoute
+  '/sites/$siteId/accounts/$accountId/browser': typeof LayoutSitesSiteIdAccountsAccountIdBrowserRoute
+  '/sites/$siteId/accounts/$accountId': typeof LayoutSitesSiteIdAccountsAccountIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -92,21 +126,29 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/_layout/admin': typeof LayoutAdminRoute
-  '/_layout/items': typeof LayoutItemsRoute
   '/_layout/settings': typeof LayoutSettingsRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/api-keys/': typeof LayoutApiKeysIndexRoute
+  '/_layout/sites/': typeof LayoutSitesIndexRoute
+  '/_layout/sites/$siteId/': typeof LayoutSitesSiteIdIndexRoute
+  '/_layout/sites/$siteId/accounts/$accountId/browser': typeof LayoutSitesSiteIdAccountsAccountIdBrowserRoute
+  '/_layout/sites/$siteId/accounts/$accountId/': typeof LayoutSitesSiteIdAccountsAccountIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/'
     | '/login'
     | '/recover-password'
     | '/reset-password'
     | '/signup'
     | '/admin'
-    | '/items'
     | '/settings'
-    | '/'
+    | '/api-keys/'
+    | '/sites/'
+    | '/sites/$siteId/'
+    | '/sites/$siteId/accounts/$accountId/browser'
+    | '/sites/$siteId/accounts/$accountId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -114,9 +156,13 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/admin'
-    | '/items'
     | '/settings'
     | '/'
+    | '/api-keys'
+    | '/sites'
+    | '/sites/$siteId'
+    | '/sites/$siteId/accounts/$accountId/browser'
+    | '/sites/$siteId/accounts/$accountId'
   id:
     | '__root__'
     | '/_layout'
@@ -125,9 +171,13 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/_layout/admin'
-    | '/_layout/items'
     | '/_layout/settings'
     | '/_layout/'
+    | '/_layout/api-keys/'
+    | '/_layout/sites/'
+    | '/_layout/sites/$siteId/'
+    | '/_layout/sites/$siteId/accounts/$accountId/browser'
+    | '/_layout/sites/$siteId/accounts/$accountId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -171,7 +221,7 @@ declare module '@tanstack/react-router' {
     '/_layout': {
       id: '/_layout'
       path: ''
-      fullPath: ''
+      fullPath: '/'
       preLoaderRoute: typeof LayoutRouteImport
       parentRoute: typeof rootRouteImport
     }
@@ -189,13 +239,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSettingsRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/items': {
-      id: '/_layout/items'
-      path: '/items'
-      fullPath: '/items'
-      preLoaderRoute: typeof LayoutItemsRouteImport
-      parentRoute: typeof LayoutRoute
-    }
     '/_layout/admin': {
       id: '/_layout/admin'
       path: '/admin'
@@ -203,21 +246,66 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/sites/': {
+      id: '/_layout/sites/'
+      path: '/sites'
+      fullPath: '/sites/'
+      preLoaderRoute: typeof LayoutSitesIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/api-keys/': {
+      id: '/_layout/api-keys/'
+      path: '/api-keys'
+      fullPath: '/api-keys/'
+      preLoaderRoute: typeof LayoutApiKeysIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/sites/$siteId/': {
+      id: '/_layout/sites/$siteId/'
+      path: '/sites/$siteId'
+      fullPath: '/sites/$siteId/'
+      preLoaderRoute: typeof LayoutSitesSiteIdIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/sites/$siteId/accounts/$accountId/': {
+      id: '/_layout/sites/$siteId/accounts/$accountId/'
+      path: '/sites/$siteId/accounts/$accountId'
+      fullPath: '/sites/$siteId/accounts/$accountId/'
+      preLoaderRoute: typeof LayoutSitesSiteIdAccountsAccountIdIndexRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/sites/$siteId/accounts/$accountId/browser': {
+      id: '/_layout/sites/$siteId/accounts/$accountId/browser'
+      path: '/sites/$siteId/accounts/$accountId/browser'
+      fullPath: '/sites/$siteId/accounts/$accountId/browser'
+      preLoaderRoute: typeof LayoutSitesSiteIdAccountsAccountIdBrowserRouteImport
+      parentRoute: typeof LayoutRoute
+    }
   }
 }
 
 interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
-  LayoutItemsRoute: typeof LayoutItemsRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
+  LayoutApiKeysIndexRoute: typeof LayoutApiKeysIndexRoute
+  LayoutSitesIndexRoute: typeof LayoutSitesIndexRoute
+  LayoutSitesSiteIdIndexRoute: typeof LayoutSitesSiteIdIndexRoute
+  LayoutSitesSiteIdAccountsAccountIdBrowserRoute: typeof LayoutSitesSiteIdAccountsAccountIdBrowserRoute
+  LayoutSitesSiteIdAccountsAccountIdIndexRoute: typeof LayoutSitesSiteIdAccountsAccountIdIndexRoute
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAdminRoute: LayoutAdminRoute,
-  LayoutItemsRoute: LayoutItemsRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
   LayoutIndexRoute: LayoutIndexRoute,
+  LayoutApiKeysIndexRoute: LayoutApiKeysIndexRoute,
+  LayoutSitesIndexRoute: LayoutSitesIndexRoute,
+  LayoutSitesSiteIdIndexRoute: LayoutSitesSiteIdIndexRoute,
+  LayoutSitesSiteIdAccountsAccountIdBrowserRoute:
+    LayoutSitesSiteIdAccountsAccountIdBrowserRoute,
+  LayoutSitesSiteIdAccountsAccountIdIndexRoute:
+    LayoutSitesSiteIdAccountsAccountIdIndexRoute,
 }
 
 const LayoutRouteWithChildren =

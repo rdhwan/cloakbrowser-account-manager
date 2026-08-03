@@ -13,29 +13,6 @@ export type HTTPValidationError = {
     detail?: Array<ValidationError>;
 };
 
-export type ItemCreate = {
-    title: string;
-    description?: (string | null);
-};
-
-export type ItemPublic = {
-    title: string;
-    description?: (string | null);
-    id: string;
-    owner_id: string;
-    created_at?: (string | null);
-};
-
-export type ItemsPublic = {
-    data: Array<ItemPublic>;
-    count: number;
-};
-
-export type ItemUpdate = {
-    title?: (string | null);
-    description?: (string | null);
-};
-
 export type Message = {
     message: string;
 };
@@ -108,38 +85,6 @@ export type ValidationError = {
     msg: string;
     type: string;
 };
-
-export type ItemsReadItemsData = {
-    limit?: number;
-    skip?: number;
-};
-
-export type ItemsReadItemsResponse = (ItemsPublic);
-
-export type ItemsCreateItemData = {
-    requestBody: ItemCreate;
-};
-
-export type ItemsCreateItemResponse = (ItemPublic);
-
-export type ItemsReadItemData = {
-    id: string;
-};
-
-export type ItemsReadItemResponse = (ItemPublic);
-
-export type ItemsUpdateItemData = {
-    id: string;
-    requestBody: ItemUpdate;
-};
-
-export type ItemsUpdateItemResponse = (ItemPublic);
-
-export type ItemsDeleteItemData = {
-    id: string;
-};
-
-export type ItemsDeleteItemResponse = (Message);
 
 export type LoginLoginAccessTokenData = {
     formData: Body_login_login_access_token;
@@ -234,3 +179,38 @@ export type UtilsTestEmailData = {
 export type UtilsTestEmailResponse = (Message);
 
 export type UtilsHealthCheckResponse = (boolean);
+
+// --- Domain types ---
+
+export type AccountStatus = 'active' | 'suspended' | 'banned'
+export type BrowserStatus = 'stopped' | 'starting' | 'running' | 'error'
+export type Platform = 'windows' | 'macos' | 'linux'
+export type HumanPreset = 'none' | 'light' | 'medium' | 'aggressive'
+export type ColorScheme = 'light' | 'dark' | 'no_preference'
+
+export type SiteCreate = { name: string; url: string; notes?: string | null; icon_url?: string | null; rotation_enabled?: boolean; max_concurrency?: number; idle_timeout_seconds?: number }
+export type SiteUpdate = Partial<SiteCreate>
+export type SitePublic = SiteCreate & { id: string; owner_id: string; created_at?: string | null }
+export type SitePublicWithStats = SitePublic & { account_count: number; running_count: number }
+export type SitesPublic = { data: SitePublicWithStats[]; count: number }
+
+export type AccountCreate = { label: string; username?: string | null; notes?: string | null; status?: AccountStatus; tags?: string[] }
+export type AccountUpdate = Partial<AccountCreate>
+export type AccountPublic = AccountCreate & { id: string; site_id: string; owner_id: string; created_at?: string | null; updated_at?: string | null; is_running?: boolean }
+export type AccountsPublic = { data: AccountPublic[]; count: number }
+export type BulkStatusUpdate = { account_ids: string[]; status: AccountStatus }
+
+export type CloakProfileCreate = { name?: string; user_agent?: string | null; locale?: string | null; timezone?: string | null; screen_width?: number | null; screen_height?: number | null; proxy?: string | null; user_data_dir?: string | null; launch_args?: string[]; auto_launch?: boolean; cookies?: object[]; fingerprint_seed?: string | null; platform?: Platform | null; gpu_vendor?: string | null; gpu_renderer?: string | null; hardware_concurrency?: number | null; humanize?: boolean; human_preset?: HumanPreset | null; headless?: boolean; geoip?: boolean; clipboard_sync?: boolean; color_scheme?: ColorScheme | null }
+export type CloakProfileUpdate = Partial<CloakProfileCreate>
+export type CloakProfilePublic = CloakProfileCreate & { id: string; account_id: string; created_at?: string | null; updated_at?: string | null }
+
+export type ApiKeyCreate = { name: string; scopes?: string[]; expires_at?: string | null }
+export type ApiKeyUpdate = { name?: string; is_active?: boolean; scopes?: string[]; expires_at?: string | null }
+export type ApiKeyPublic = { id: string; name: string; key_prefix: string; scopes: string[]; last_used_at?: string | null; expires_at?: string | null; is_active: boolean; created_at?: string | null }
+export type ApiKeyCreated = ApiKeyPublic & { full_key: string }
+export type ApiKeysPublic = { data: ApiKeyPublic[]; count: number }
+
+export type BrowserStatusResponse = { account_id: string; status: BrowserStatus; cdp_port?: number | null; vnc_port?: number | null; display?: string | null; cdp_url?: string | null; cdp_http_url?: string | null }
+
+export type RotationResponse = { account_id: string; label: string; cdp_url: string; cdp_http_url: string; browser_status: BrowserStatus; idle_timeout_seconds: number; idle_resets_at?: string | null }
+export type RotationAccountStatus = { account_id: string; label: string; status: AccountStatus; browser_status: BrowserStatus; cdp_url?: string | null }

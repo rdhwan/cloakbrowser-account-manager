@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
+    ENCRYPTION_KEY: str = ""  # Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    DATA_DIR: str = "/data"
+
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
             message = (
