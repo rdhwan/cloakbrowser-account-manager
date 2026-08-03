@@ -312,13 +312,8 @@ class BrowserManager:
 
         viewport = {"width": profile.screen_width or 1920, "height": profile.screen_height or 768}
 
-        extra_args = [
-            "--disable-infobars",
-            "--test-type",          # suppress unsupported-flag warning
-            "--use-angle=swiftshader",  # software GL — no GPU in VNC container
-            f"--remote-debugging-port={cdp_port}",
-            *list(profile.launch_args or []),
-        ]
+        extra_args = list(profile.launch_args or [])
+        extra_args.append(f"--remote-debugging-port={cdp_port}")
         if profile.fingerprint_seed:
             extra_args.append(f"--fingerprint={profile.fingerprint_seed}")
         if profile.platform:
@@ -329,10 +324,6 @@ class BrowserManager:
             extra_args.append(f"--fingerprint-gpu-renderer={profile.gpu_renderer}")
         if profile.hardware_concurrency:
             extra_args.append(f"--fingerprint-hardware-concurrency={profile.hardware_concurrency}")
-        if profile.screen_width:
-            extra_args.append(f"--fingerprint-screen-width={profile.screen_width}")
-        if profile.screen_height:
-            extra_args.append(f"--fingerprint-screen-height={profile.screen_height}")
 
         env = {**os.environ, "DISPLAY": f":{display}"}
 
@@ -351,18 +342,6 @@ class BrowserManager:
             human_preset=profile.human_preset or "default",
             env=env,
         )
-
-        # Wire clipboard sync via init script
-        if profile.clipboard_sync:
-            await ctx.add_init_script("""
-                (() => {
-                    let _clip = '';
-                    Object.defineProperty(window, '__clipboardText', {
-                        get: () => _clip,
-                        set: (v) => { _clip = v; navigator.clipboard.writeText(v).catch(() => {}); },
-                    });
-                })();
-            """)
 
         # Get PID from browser process — use cdp_port as proxy pid if unavailable
         pid = _get_browser_pid(display) or os.getpid()

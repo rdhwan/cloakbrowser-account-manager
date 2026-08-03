@@ -63,12 +63,6 @@ function ProfileForm({ accountId }: { accountId: string }) {
     headless: false,
     auto_launch: false,
     color_scheme: undefined,
-    fingerprint_seed: undefined,
-    gpu_vendor: "",
-    gpu_renderer: "",
-    hardware_concurrency: undefined,
-    geoip: true,
-    clipboard_sync: true,
   })
 
   // sync fetched profile into form state
@@ -88,12 +82,6 @@ function ProfileForm({ accountId }: { accountId: string }) {
       headless: profile.headless ?? false,
       auto_launch: profile.auto_launch ?? false,
       color_scheme: profile.color_scheme ?? undefined,
-      fingerprint_seed: profile.fingerprint_seed ?? undefined,
-      gpu_vendor: profile.gpu_vendor ?? "",
-      gpu_renderer: profile.gpu_renderer ?? "",
-      hardware_concurrency: profile.hardware_concurrency ?? undefined,
-      geoip: profile.geoip ?? true,
-      clipboard_sync: profile.clipboard_sync ?? true,
     })
   }, [profile])
 
@@ -177,7 +165,7 @@ function ProfileForm({ accountId }: { accountId: string }) {
               <SelectContent>
                 <SelectItem value="light">Light</SelectItem>
                 <SelectItem value="dark">Dark</SelectItem>
-                <SelectItem value="no-preference">No preference</SelectItem>
+                <SelectItem value="no_preference">No preference</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -208,22 +196,6 @@ function ProfileForm({ accountId }: { accountId: string }) {
             />
             <span>Auto Launch</span>
           </label>
-
-          <label className="flex items-center gap-2 cursor-pointer">
-            <Checkbox
-              checked={!!form.geoip}
-              onCheckedChange={v => set("geoip", !!v)}
-            />
-            <span>GeoIP</span>
-          </label>
-
-          <label className="flex items-center gap-2 cursor-pointer">
-            <Checkbox
-              checked={!!form.clipboard_sync}
-              onCheckedChange={v => set("clipboard_sync", !!v)}
-            />
-            <span>Clipboard Sync</span>
-          </label>
         </div>
 
         {/* human_preset — only when humanize=true */}
@@ -233,66 +205,14 @@ function ProfileForm({ accountId }: { accountId: string }) {
             <Select value={form.human_preset ?? ""} onValueChange={v => set("human_preset", v as CloakProfileUpdate["human_preset"] || undefined)}>
               <SelectTrigger><SelectValue placeholder="Select preset" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="default">Default</SelectItem>
-                <SelectItem value="careful">Careful</SelectItem>
+                <SelectItem value="none">None</SelectItem>
+                <SelectItem value="light">Light</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="aggressive">Aggressive</SelectItem>
               </SelectContent>
             </Select>
           </div>
         )}
-
-        {/* fingerprint */}
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">Fingerprint</p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* fingerprint_seed */}
-          <div className="space-y-1">
-            <Label htmlFor="pf-fp-seed">Fingerprint Seed</Label>
-            <Input
-              id="pf-fp-seed"
-              type="number"
-              min={10000}
-              max={99999}
-              placeholder="Auto"
-              value={form.fingerprint_seed ?? ""}
-              onChange={e => set("fingerprint_seed", e.target.value || null)}
-            />
-          </div>
-
-          {/* hardware_concurrency */}
-          <div className="space-y-1">
-            <Label htmlFor="pf-hw-conc">Hardware Concurrency</Label>
-            <Input
-              id="pf-hw-conc"
-              type="number"
-              min={1}
-              max={64}
-              placeholder="Auto"
-              value={form.hardware_concurrency ?? ""}
-              onChange={e => set("hardware_concurrency", e.target.value ? Number(e.target.value) : undefined)}
-            />
-          </div>
-
-          {/* gpu_vendor */}
-          <div className="space-y-1">
-            <Label htmlFor="pf-gpu-vendor">GPU Vendor</Label>
-            <Input
-              id="pf-gpu-vendor"
-              placeholder="e.g. Google Inc."
-              value={form.gpu_vendor ?? ""}
-              onChange={e => set("gpu_vendor", e.target.value)}
-            />
-          </div>
-
-          {/* gpu_renderer */}
-          <div className="space-y-1">
-            <Label htmlFor="pf-gpu-renderer">GPU Renderer</Label>
-            <Input
-              id="pf-gpu-renderer"
-              placeholder="e.g. ANGLE (Intel...)"
-              value={form.gpu_renderer ?? ""}
-              onChange={e => set("gpu_renderer", e.target.value)}
-            />
-          </div>
-        </div>
 
         <Button
           onClick={() => mutation.mutate(form)}
