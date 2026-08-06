@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AccountsService } from "@/client"
+import { BrowserService } from "@/client"
 
 export const useBrowserStatus = (accountId: string) =>
   useQuery({
     queryKey: ["browser-status", accountId],
-    queryFn: () => AccountsService.getBrowserStatus({ accountId }),
+    queryFn: () => BrowserService.browserStatus({ accountId }),
     refetchInterval: (query) =>
       query.state.data?.status === "starting" ? 2000 : false,
   })
@@ -12,7 +12,7 @@ export const useBrowserStatus = (accountId: string) =>
 export const useLaunchBrowser = (accountId: string) => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => AccountsService.launchBrowser({ accountId }),
+    mutationFn: () => BrowserService.launchBrowser({ accountId }),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["browser-status", accountId] }),
   })
@@ -21,7 +21,7 @@ export const useLaunchBrowser = (accountId: string) => {
 export const useStopBrowser = (accountId: string) => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => AccountsService.stopBrowser({ accountId }),
+    mutationFn: () => BrowserService.stopBrowser({ accountId }),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["browser-status", accountId] }),
   })

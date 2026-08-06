@@ -1,11 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { useEffect, useRef, useState } from "react"
 import { Copy, Monitor, Square } from "lucide-react"
+import { VncScreen } from "react-vnc"
 
 import { StatusBadge } from "@/components/Common/StatusBadge"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
-import { useBrowserStatus, useLaunchBrowser, useStopBrowser, useScreenshot } from "@/hooks/useBrowser"
+import {
+  useBrowserStatus,
+  useLaunchBrowser,
+  useScreenshot,
+  useStopBrowser,
+} from "@/hooks/useBrowser"
 import useCustomToast from "@/hooks/useCustomToast"
 
 export const Route = createFileRoute(
@@ -22,32 +27,10 @@ function BrowserPage() {
   const stop = useStopBrowser(accountId)
   const screenshot = useScreenshot(accountId)
   const { showSuccessToast } = useCustomToast()
-  const canvasRef = useRef<HTMLDivElement>(null)
-  // ponytail: RFB is ESM-only, dynamic import avoids SSR/build issues
-  const [rfbReady, setRfbReady] = useState(false)
 
-  useEffect(() => {
-    if (!status?.vnc_port || !canvasRef.current) return
-    let rfb: { disconnect: () => void; resizeSession: boolean } | null = null
-
-    // @ts-ignore — noVNC ships no type declarations
-    import("@novnc/novnc/core/rfb.js").then(({ default: RFB }) => {
-      const token = localStorage.getItem("access_token") ?? ""
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:"
-      const url = `${proto}//${window.location.host}/api/v1/accounts/${accountId}/vnc?token=${token}`
-      // ponytail: local const lets TS narrow before assigning to outer rfb
-      const instance = new RFB(canvasRef.current!, url, {
-        wsProtocols: ["binary"],
-        scaleViewport: true,
-        showDotCursor: true,
-      })
-      instance.resizeSession = false
-      rfb = instance
-      setRfbReady(true)
-    })
-
-    return () => rfb?.disconnect()
-  }, [status?.vnc_port, accountId])
+  const token = localStorage.getItem("access_token") ?? ""
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:"
+  const vncUrl = `${proto}//${window.location.host}/api/v1/accounts/${accountId}/vnc?token=${token}`
 
   function copyToClipboard(text: string, label: string) {
     navigator.clipboard.writeText(text)
@@ -122,7 +105,9 @@ function BrowserPage() {
                 variant="ghost"
                 size="icon"
                 className="h-6 w-6 shrink-0"
-                onClick={() => copyToClipboard(status.cdp_http_url!, "HTTP URL")}
+                onClick={() =>
+                  copyToClipboard(status.cdp_http_url!, "HTTP URL")
+                }
               >
                 <Copy className="h-3 w-3" />
               </Button>
@@ -142,15 +127,21 @@ function BrowserPage() {
 
       {/* noVNC canvas */}
       <div
-        ref={canvasRef}
         className="rounded-md border bg-black w-full aspect-video overflow-hidden"
         style={{ minHeight: 400 }}
       >
-        {!rfbReady && (
+        {status?.vnc_port ? (
+          <VncScreen
+            url={vncUrl}
+            scaleViewport
+            showDotCursor
+            rfbOptions={{ wsProtocols: ["binary"] }}
+            className="w-full h-full"
+            style={{ minHeight: 400 }}
+          />
+        ) : (
           <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
-            {status?.status === "running"
-              ? "Connecting to VNC…"
-              : "Browser not running. Launch to connect."}
+            Browser not running. Launch to connect.
           </div>
         )}
       </div>

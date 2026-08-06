@@ -108,12 +108,19 @@ async def get_ws_user(
         raw = websocket.cookies.get("access_token")
     if not raw:
         raise WebSocketException(code=4401, reason="Unauthorized")
-    try:
-        payload = jwt.decode(raw, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-        token_data = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
-        raise WebSocketException(code=4401, reason="Unauthorized")
-    user = session.get(User, token_data.sub)
+    if raw.startswith("cbm_"):
+        from app.crud import authenticate_api_key
+        api_key = authenticate_api_key(session, raw)
+        if not api_key:
+            raise WebSocketException(code=4401, reason="Unauthorized")
+        user = session.get(User, api_key.owner_id)
+    else:
+        try:
+            payload = jwt.decode(raw, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
+            token_data = TokenPayload(**payload)
+        except (InvalidTokenError, ValidationError):
+            raise WebSocketException(code=4401, reason="Unauthorized")
+        user = session.get(User, token_data.sub)
     if not user or not user.is_active:
         raise WebSocketException(code=4401, reason="Unauthorized")
     return user

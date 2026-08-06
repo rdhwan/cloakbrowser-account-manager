@@ -1,14 +1,14 @@
-import { zodResolver } from "@hookform/resolvers/zod"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute } from "@tanstack/react-router"
-import { Copy, Plus, Trash2 } from "lucide-react"
-import { useState } from "react"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { Copy, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
-import { ApiKeysService, type ApiKeyCreate } from "@/client"
-import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { type ApiKeyCreate, ApiKeysService } from "@/client";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog"
+} from "@/components/ui/dialog";
 import {
   Form,
   FormControl,
@@ -26,9 +26,9 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { LoadingButton } from "@/components/ui/loading-button"
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   Table,
   TableBody,
@@ -36,60 +36,66 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table"
-import useCustomToast from "@/hooks/useCustomToast"
-import { handleError } from "@/utils"
+} from "@/components/ui/table";
+import useCustomToast from "@/hooks/useCustomToast";
+import { handleError } from "@/utils";
 
 export const Route = createFileRoute("/_layout/api-keys/")({
   component: ApiKeysPage,
   head: () => ({ meta: [{ title: "API Keys" }] }),
-})
+});
 
-const SCOPE_OPTIONS = ["read", "write", "browser:launch", "browser:stop", "rotation"] as const
+const SCOPE_OPTIONS = [
+  "read",
+  "write",
+  "browser:launch",
+  "browser:stop",
+  "rotation",
+] as const;
 
 const formSchema = z.object({
   name: z.string().min(1, { message: "Name is required" }),
   scopes: z.array(z.string()),
   expires_at: z.string().optional(),
-})
-type FormData = z.infer<typeof formSchema>
+});
+type FormData = z.infer<typeof formSchema>;
 
 function NewApiKeyDialog() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false);
   // ponytail: full_key shown once — stored in local state, gone on close
-  const [fullKey, setFullKey] = useState<string | null>(null)
-  const { showSuccessToast, showErrorToast } = useCustomToast()
-  const qc = useQueryClient()
+  const [fullKey, setFullKey] = useState<string | null>(null);
+  const { showSuccessToast, showErrorToast } = useCustomToast();
+  const qc = useQueryClient();
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     mode: "onBlur",
     defaultValues: { name: "", scopes: [], expires_at: "" },
-  })
+  });
 
   const mutation = useMutation({
     mutationFn: (data: ApiKeyCreate) =>
-      ApiKeysService.createApiKey({ requestBody: data }),
+      ApiKeysService.createApiKeyRoute({ requestBody: data }),
     onSuccess: (data) => {
-      showSuccessToast("API key created")
-      setFullKey(data.full_key)
-      form.reset()
-      qc.invalidateQueries({ queryKey: ["api-keys"] })
+      showSuccessToast("API key created");
+      setFullKey(data.full_key);
+      form.reset();
+      qc.invalidateQueries({ queryKey: ["api-keys"] });
     },
     onError: handleError.bind(showErrorToast),
-  })
+  });
 
   function handleClose(open: boolean) {
     if (!open) {
-      setFullKey(null)
-      form.reset()
+      setFullKey(null);
+      form.reset();
     }
-    setOpen(open)
+    setOpen(open);
   }
 
   function copyKey() {
     if (fullKey) {
-      navigator.clipboard.writeText(fullKey)
-      showSuccessToast("Key copied")
+      navigator.clipboard.writeText(fullKey);
+      showSuccessToast("Key copied");
     }
   }
 
@@ -97,9 +103,11 @@ function NewApiKeyDialog() {
     const payload: ApiKeyCreate = {
       name: data.name,
       scopes: data.scopes.length > 0 ? data.scopes : undefined,
-      expires_at: data.expires_at ? new Date(data.expires_at).toISOString() : null,
-    }
-    mutation.mutate(payload)
+      expires_at: data.expires_at
+        ? new Date(data.expires_at).toISOString()
+        : null,
+    };
+    mutation.mutate(payload);
   }
 
   return (
@@ -123,8 +131,15 @@ function NewApiKeyDialog() {
         {fullKey ? (
           <div className="space-y-4">
             <div className="flex items-center gap-2 rounded-md border bg-muted/40 p-3">
-              <code className="flex-1 truncate text-xs font-mono">{fullKey}</code>
-              <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={copyKey}>
+              <code className="flex-1 truncate text-xs font-mono">
+                {fullKey}
+              </code>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                onClick={copyKey}
+              >
                 <Copy className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -136,10 +151,7 @@ function NewApiKeyDialog() {
           </div>
         ) : (
           <Form {...form}>
-            <form
-              onSubmit={form.handleSubmit(onSubmit)}
-              className="space-y-4"
-            >
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <FormField
                 control={form.control}
                 name="name"
@@ -171,16 +183,18 @@ function NewApiKeyDialog() {
                                 <Checkbox
                                   checked={field.value?.includes(scope)}
                                   onCheckedChange={(checked) => {
-                                    const current = field.value ?? []
+                                    const current = field.value ?? [];
                                     field.onChange(
                                       checked
                                         ? [...current, scope]
-                                        : current.filter((s) => s !== scope)
-                                    )
+                                        : current.filter((s) => s !== scope),
+                                    );
                                   }}
                                 />
                               </FormControl>
-                              <FormLabel className="cursor-pointer font-mono text-xs">{scope}</FormLabel>
+                              <FormLabel className="cursor-pointer font-mono text-xs">
+                                {scope}
+                              </FormLabel>
                             </FormItem>
                           )}
                         />
@@ -218,20 +232,20 @@ function NewApiKeyDialog() {
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function DeleteApiKeyButton({ keyId }: { keyId: string }) {
-  const qc = useQueryClient()
-  const { showSuccessToast, showErrorToast } = useCustomToast()
+  const qc = useQueryClient();
+  const { showSuccessToast, showErrorToast } = useCustomToast();
   const mutation = useMutation({
-    mutationFn: () => ApiKeysService.deleteApiKey({ keyId }),
+    mutationFn: () => ApiKeysService.deleteApiKeyRoute({ keyId }),
     onSuccess: () => {
-      showSuccessToast("API key deleted")
-      qc.invalidateQueries({ queryKey: ["api-keys"] })
+      showSuccessToast("API key deleted");
+      qc.invalidateQueries({ queryKey: ["api-keys"] });
     },
     onError: handleError.bind(showErrorToast),
-  })
+  });
   return (
     <Button
       variant="ghost"
@@ -242,14 +256,14 @@ function DeleteApiKeyButton({ keyId }: { keyId: string }) {
     >
       <Trash2 className="h-4 w-4" />
     </Button>
-  )
+  );
 }
 
 function ApiKeysPage() {
   const { data: keys, isLoading } = useQuery({
     queryKey: ["api-keys"],
-    queryFn: () => ApiKeysService.listApiKeys(),
-  })
+    queryFn: () => ApiKeysService.readApiKeys(),
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -270,7 +284,9 @@ function ApiKeysPage() {
             <TableHead>Active</TableHead>
             <TableHead>Last Used</TableHead>
             <TableHead>Expires</TableHead>
-            <TableHead><span className="sr-only">Actions</span></TableHead>
+            <TableHead>
+              <span className="sr-only">Actions</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -323,7 +339,10 @@ function ApiKeysPage() {
           ))}
           {!isLoading && !keys?.data.length && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+              <TableCell
+                colSpan={7}
+                className="h-32 text-center text-muted-foreground"
+              >
                 No API keys yet.
               </TableCell>
             </TableRow>
@@ -331,5 +350,5 @@ function ApiKeysPage() {
         </TableBody>
       </Table>
     </div>
-  )
+  );
 }

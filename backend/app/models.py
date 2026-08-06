@@ -16,6 +16,7 @@ def get_datetime_utc() -> datetime:
 # User models (unchanged)
 # ---------------------------------------------------------------------------
 
+
 class UserBase(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
     is_active: bool = True
@@ -73,6 +74,7 @@ class UsersPublic(SQLModel):
 # Enums
 # ---------------------------------------------------------------------------
 
+
 class AccountStatus(str, Enum):
     active = "active"
     suspended = "suspended"
@@ -107,13 +109,14 @@ class ColorScheme(str, Enum):
 # Site
 # ---------------------------------------------------------------------------
 
+
 class SiteBase(SQLModel):
     name: str = Field(max_length=255)
     url: str = Field(max_length=2048)
     icon_url: str | None = Field(default=None, max_length=2048)
     rotation_enabled: bool = False
     max_concurrency: int = Field(default=5, ge=1, le=100)
-    idle_timeout_seconds: int = Field(default=300, ge=0)
+    idle_timeout_seconds: int = Field(default=300, ge=-1)
     notes: str | None = Field(default=None, sa_type=Text)
 
 
@@ -127,13 +130,15 @@ class SiteUpdate(SQLModel):
     icon_url: str | None = Field(default=None, max_length=2048)
     rotation_enabled: bool | None = None
     max_concurrency: int | None = Field(default=None, ge=1, le=100)
-    idle_timeout_seconds: int | None = Field(default=None, ge=0)
+    idle_timeout_seconds: int | None = Field(default=None, ge=-1)
     notes: str | None = None
 
 
 class Site(SiteBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE")
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
     created_at: datetime | None = Field(
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
@@ -162,6 +167,7 @@ class SitesPublic(SQLModel):
 # Account
 # ---------------------------------------------------------------------------
 
+
 class AccountBase(SQLModel):
     label: str = Field(max_length=255)
     username: str | None = Field(default=None, max_length=255)
@@ -184,15 +190,21 @@ class AccountUpdate(SQLModel):
 
 class Account(AccountBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    site_id: uuid.UUID = Field(foreign_key="site.id", nullable=False, ondelete="CASCADE")
-    owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE")
+    site_id: uuid.UUID = Field(
+        foreign_key="site.id", nullable=False, ondelete="CASCADE"
+    )
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
     created_at: datetime | None = Field(
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
     updated_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))  # type: ignore
     site: Site | None = Relationship(back_populates="accounts")
-    profile: Optional["CloakProfile"] = Relationship(back_populates="account", cascade_delete=True)
+    profile: Optional["CloakProfile"] = Relationship(
+        back_populates="account", cascade_delete=True
+    )
 
 
 class AccountPublic(AccountBase):
@@ -217,6 +229,7 @@ class BulkStatusUpdate(SQLModel):
 # ---------------------------------------------------------------------------
 # CloakProfile
 # ---------------------------------------------------------------------------
+
 
 class CloakProfileBase(SQLModel):
     name: str = Field(default="", max_length=255)
@@ -328,9 +341,12 @@ class CloakProfilePublic(SQLModel):
 # ApiKey
 # ---------------------------------------------------------------------------
 
+
 class ApiKey(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    owner_id: uuid.UUID = Field(foreign_key="user.id", nullable=False, ondelete="CASCADE")
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
     name: str = Field(max_length=255)
     key_prefix: str = Field(max_length=8)
     key_hash: str = Field(min_length=64, max_length=64)
@@ -383,6 +399,7 @@ class ApiKeysPublic(SQLModel):
 # Browser status response
 # ---------------------------------------------------------------------------
 
+
 class BrowserStatusResponse(SQLModel):
     account_id: uuid.UUID
     status: BrowserStatus
@@ -397,11 +414,12 @@ class BrowserStatusResponse(SQLModel):
 # Rotation
 # ---------------------------------------------------------------------------
 
+
 class RotationResponse(SQLModel):
     account_id: uuid.UUID
     label: str
-    cdp_url: str
-    cdp_http_url: str
+    cdp_url: str        # HTTP base for connect_over_cdp(): http://host/api/v1/accounts/{id}/cdp/json
+    cdp_ws_url: str     # Full WebSocket URL with auth: ws://host/api/v1/accounts/{id}/cdp/ws?token=...
     browser_status: BrowserStatus
     idle_timeout_seconds: int
     idle_resets_at: datetime | None = None
@@ -418,6 +436,7 @@ class RotationAccountStatus(SQLModel):
 # ---------------------------------------------------------------------------
 # Generic
 # ---------------------------------------------------------------------------
+
 
 class Message(SQLModel):
     message: str

@@ -1,4 +1,5 @@
 """CDP proxy routes — plan 05."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,29 +9,46 @@ from typing import Any
 
 import httpx
 import websockets
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from sqlmodel import SQLModel
 
-from app.api.deps import BrowserManagerDep, CurrentUser, SessionDep
+from app.api.deps import ApiKeyOrUser, BrowserManagerDep, SessionDep
 from app.crud import get_account
+
+from app.api.deps import get_ws_user
+from app.core.db import engine
+from sqlmodel import Session
 
 router = APIRouter(tags=["cdp"])
 logger = logging.getLogger("cloakbrowser.cdp")
 
 
+def _raw_token(request: Request) -> str:
+    """Extract raw bearer token from Authorization header."""
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        return auth[7:]
+    return ""
+
+
 class CdpInfoResponse(SQLModel):
     account_id: uuid.UUID
-    cdp_url: str | None = None
-    cdp_http_url: str | None = None
+    cdp_url: str | None = None       # HTTP base for connect_over_cdp: .../cdp/json
+    cdp_ws_url: str | None = None    # Full ws:// URL with ?token= for direct WS connect
     browser_status: str = "stopped"
-    usage_hint: str = "Use CDP over HTTP; WebSocket passthrough not available"
+    usage_hint: str = (
+        "Pass cdp_url to connect_over_cdp(). "
+        "Pass cdp_ws_url to connect() for page-level CDP. "
+        "Both require Authorization header or ?token= query param."
+    )
 
 
 @router.get("/accounts/{account_id}/cdp", response_model=CdpInfoResponse)
 def get_cdp_info(
     account_id: uuid.UUID,
+    request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     bm: BrowserManagerDep,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
@@ -39,10 +57,12 @@ def get_cdp_info(
     state = bm.get_state(account_id)
     if not state:
         return CdpInfoResponse(account_id=account_id, browser_status="stopped")
+    token = _raw_token(request)
+    base = str(request.base_url).rstrip("/")
     return CdpInfoResponse(
         account_id=account_id,
-        cdp_url=f"ws://localhost:{state.cdp_port}",
-        cdp_http_url=f"http://localhost:{state.cdp_port}",
+        cdp_url=f"{base}/api/v1/accounts/{account_id}/cdp/json",
+        cdp_ws_url=f"{base.replace('http://', 'ws://').replace('https://', 'wss://')}/api/v1/accounts/{account_id}/cdp/ws?token={token}",
         browser_status=bm.get_status(account_id),
     )
 
@@ -50,8 +70,9 @@ def get_cdp_info(
 @router.get("/accounts/{account_id}/cdp/json/version")
 async def cdp_json_version(
     account_id: uuid.UUID,
+    request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     bm: BrowserManagerDep,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
@@ -62,14 +83,20 @@ async def cdp_json_version(
         raise HTTPException(409, "Browser not running")
     async with httpx.AsyncClient() as client:
         r = await client.get(f"http://localhost:{state.cdp_port}/json/version")
-    return r.json()
+    data = r.json()
+    if "webSocketDebuggerUrl" in data:
+        token = _raw_token(request)
+        base_ws = str(request.base_url).rstrip("/").replace("http://", "ws://").replace("https://", "wss://")
+        data["webSocketDebuggerUrl"] = f"{base_ws}/api/v1/accounts/{account_id}/cdp/ws?token={token}"
+    return data
 
 
 @router.get("/accounts/{account_id}/cdp/json")
 async def cdp_json_list(
     account_id: uuid.UUID,
+    request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     bm: BrowserManagerDep,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
@@ -80,38 +107,68 @@ async def cdp_json_list(
         raise HTTPException(409, "Browser not running")
     async with httpx.AsyncClient() as client:
         r = await client.get(f"http://localhost:{state.cdp_port}/json")
-    return r.json()
+    data = r.json()
+    token = _raw_token(request)
+    base_ws = str(request.base_url).rstrip("/").replace("http://", "ws://").replace("https://", "wss://")
+    for target in data:
+        ws = target.get("webSocketDebuggerUrl", "")
+        if ws:
+            page_id = ws.rstrip("/").split("/")[-1]
+            target["webSocketDebuggerUrl"] = (
+                f"{base_ws}/api/v1/accounts/{account_id}/cdp/page/{page_id}?token={token}"
+            )
+    return data
 
 
-async def _cdp_pipe(client_ws: WebSocket, backend_ws) -> None:  # type: ignore[no-untyped-def]
+async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  # type: ignore[no-untyped-def]
     """Bidirectional proxy between FastAPI WebSocket and websockets connection."""
+    c2b_count = 0
+    b2c_count = 0
+
     async def client_to_backend() -> None:
+        nonlocal c2b_count
         try:
             while True:
-                data = await client_ws.receive_bytes()
-                await backend_ws.send(data)
+                msg = await client_ws.receive()
+                if "bytes" in msg and msg["bytes"] is not None:
+                    await backend_ws.send(msg["bytes"])
+                    c2b_count += 1
+                    if reset_fn:
+                        reset_fn()
+                elif "text" in msg and msg["text"] is not None:
+                    logger.debug("CDP c→b msg #%d: %.200s", c2b_count + 1, msg["text"])
+                    await backend_ws.send(msg["text"])
+                    c2b_count += 1
+                    if reset_fn:
+                        reset_fn()
         except (WebSocketDisconnect, ConnectionResetError):
-            pass
+            logger.debug("CDP c→b disconnected after %d msgs", c2b_count)
         except Exception as exc:
-            logger.debug("CDP c→b closed: %s", exc)
+            logger.debug("CDP c→b closed after %d msgs: %s", c2b_count, exc)
 
     async def backend_to_client() -> None:
+        nonlocal b2c_count
         try:
             async for message in backend_ws:
                 if isinstance(message, bytes):
                     await client_ws.send_bytes(message)
                 else:
+                    logger.debug("CDP b→c msg #%d: %.200s", b2c_count + 1, message)
                     await client_ws.send_text(message)
+                b2c_count += 1
+                if reset_fn:
+                    reset_fn()
         except (WebSocketDisconnect, ConnectionResetError):
-            pass
+            logger.debug("CDP b→c disconnected after %d msgs", b2c_count)
         except Exception as exc:
-            logger.debug("CDP b→c closed: %s", exc)
+            logger.debug("CDP b→c closed after %d msgs: %s", b2c_count, exc)
 
     c2b = asyncio.ensure_future(client_to_backend())
     b2c = asyncio.ensure_future(backend_to_client())
     _done, pending = await asyncio.wait([c2b, b2c], return_when=asyncio.FIRST_COMPLETED)
     for t in pending:
         t.cancel()
+    logger.info("CDP pipe done — c→b: %d msgs, b→c: %d msgs", c2b_count, b2c_count)
 
 
 @router.websocket("/accounts/{account_id}/cdp/ws")
@@ -121,40 +178,65 @@ async def cdp_ws_browser(
     token: str | None = Query(default=None),
 ) -> None:
     """Proxy to browser-level DevTools WebSocket."""
-    from app.api.deps import get_ws_user, get_db
-    from app.core.db import engine
-    from sqlmodel import Session
+    logger.info(
+        "CDP WS connect attempt account=%s token_present=%s headers=%s",
+        account_id,
+        bool(token),
+        dict(websocket.headers),
+    )
 
     with Session(engine) as session:
         try:
             user = await get_ws_user(websocket, session, token)
-        except Exception:
+        except Exception as exc:
+            logger.warning("CDP WS auth failed account=%s: %s", account_id, exc)
             await websocket.close(code=4401)
             return
+
+    logger.info("CDP WS auth ok account=%s user=%s", account_id, user.id)
 
     bm = websocket.app.state.browser_manager
     account = None
     with Session(engine) as session:
         account = get_account(session, account_id, user.id)
     if not account:
+        logger.warning("CDP WS account not found account=%s user=%s", account_id, user.id)
         await websocket.close(code=4404)
         return
 
     state = bm.get_state(account_id)
     if not state:
+        logger.warning("CDP WS browser not running account=%s", account_id)
         await websocket.close(code=4409)
         return
+
+    logger.info(
+        "CDP WS browser running account=%s cdp_port=%d pid=%d",
+        account_id, state.cdp_port, state.pid,
+    )
 
     await websocket.accept()
     try:
         # /json/version gives us the browser-level wsDebuggerUrl
         async with httpx.AsyncClient() as client:
             r = await client.get(f"http://localhost:{state.cdp_port}/json/version")
-        ws_url = r.json().get("webSocketDebuggerUrl", f"ws://localhost:{state.cdp_port}/json/version")
+        version_data = r.json()
+        logger.info(
+            "CDP WS /json/version account=%s status=%d body=%s",
+            account_id, r.status_code, version_data,
+        )
+        ws_url = version_data.get(
+            "webSocketDebuggerUrl", f"ws://localhost:{state.cdp_port}/json/version"
+        )
+        logger.info("CDP WS connecting backend account=%s ws_url=%s", account_id, ws_url)
         async with websockets.connect(ws_url) as backend_ws:
-            await _cdp_pipe(websocket, backend_ws)
+            logger.info("CDP WS backend connected account=%s — piping", account_id)
+            await _cdp_pipe(
+                websocket, backend_ws, reset_fn=lambda: bm.reset_idle_timer(account_id)
+            )
+        logger.info("CDP WS pipe closed cleanly account=%s", account_id)
     except Exception as exc:
-        logger.warning("CDP ws proxy error account=%s: %s", account_id, exc)
+        logger.warning("CDP WS proxy error account=%s: %s", account_id, exc, exc_info=True)
     finally:
         try:
             await websocket.close()
@@ -170,36 +252,49 @@ async def cdp_ws_page(
     token: str | None = Query(default=None),
 ) -> None:
     """Proxy to page-level DevTools WebSocket."""
-    from app.api.deps import get_ws_user
-    from app.core.db import engine
-    from sqlmodel import Session
+    logger.info(
+        "CDP page connect attempt account=%s page=%s token_present=%s",
+        account_id, page_id, bool(token),
+    )
 
     with Session(engine) as session:
         try:
             user = await get_ws_user(websocket, session, token)
-        except Exception:
+        except Exception as exc:
+            logger.warning("CDP page auth failed account=%s page=%s: %s", account_id, page_id, exc)
             await websocket.close(code=4401)
             return
+
+    logger.info("CDP page auth ok account=%s page=%s user=%s", account_id, page_id, user.id)
 
     bm = websocket.app.state.browser_manager
     with Session(engine) as session:
         account = get_account(session, account_id, user.id)
     if not account:
+        logger.warning("CDP page account not found account=%s", account_id)
         await websocket.close(code=4404)
         return
 
     state = bm.get_state(account_id)
     if not state:
+        logger.warning("CDP page browser not running account=%s", account_id)
         await websocket.close(code=4409)
         return
 
     await websocket.accept()
     try:
-        ws_url = f"ws://localhost:{state.cdp_port}/{page_id}"
+        ws_url = f"ws://localhost:{state.cdp_port}/devtools/page/{page_id}"
+        logger.info("CDP page connecting backend account=%s ws_url=%s", account_id, ws_url)
         async with websockets.connect(ws_url) as backend_ws:
-            await _cdp_pipe(websocket, backend_ws)
+            logger.info("CDP page backend connected account=%s page=%s — piping", account_id, page_id)
+            await _cdp_pipe(
+                websocket, backend_ws, reset_fn=lambda: bm.reset_idle_timer(account_id)
+            )
+        logger.info("CDP page pipe closed cleanly account=%s page=%s", account_id, page_id)
     except Exception as exc:
-        logger.warning("CDP page proxy error account=%s page=%s: %s", account_id, page_id, exc)
+        logger.warning(
+            "CDP page proxy error account=%s page=%s: %s", account_id, page_id, exc, exc_info=True
+        )
     finally:
         try:
             await websocket.close()

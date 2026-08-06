@@ -1,12 +1,16 @@
-import type { ColumnDef } from "@tanstack/react-table"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import type { ColumnDef } from "@tanstack/react-table"
 import { Monitor, Square } from "lucide-react"
 
-import { type AccountPublic, type BrowserStatus, AccountsService } from "@/client"
+import {
+  type AccountPublic,
+  BrowserService,
+  type BrowserStatus,
+} from "@/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 import useCustomToast from "@/hooks/useCustomToast"
+import { cn } from "@/lib/utils"
 import { handleError } from "@/utils"
 
 const statusVariant: Record<
@@ -37,7 +41,7 @@ function BrowserActions({ account }: { account: AccountPublic }) {
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
   const launch = useMutation({
-    mutationFn: () => AccountsService.launchBrowser({ accountId: account.id }),
+    mutationFn: () => BrowserService.launchBrowser({ accountId: account.id }),
     onSuccess: () => {
       showSuccessToast("Browser launched")
       queryClient.invalidateQueries({ queryKey: ["accounts", account.site_id] })
@@ -46,7 +50,7 @@ function BrowserActions({ account }: { account: AccountPublic }) {
   })
 
   const stop = useMutation({
-    mutationFn: () => AccountsService.stopBrowser({ accountId: account.id }),
+    mutationFn: () => BrowserService.stopBrowser({ accountId: account.id }),
     onSuccess: () => {
       showSuccessToast("Browser stopped")
       queryClient.invalidateQueries({ queryKey: ["accounts", account.site_id] })
@@ -100,11 +104,7 @@ export const accountColumns: ColumnDef<AccountPublic>[] = [
     header: "Status",
     cell: ({ row }) => {
       const s = row.original.status ?? "active"
-      return (
-        <Badge variant={statusVariant[s] ?? "secondary"}>
-          {s}
-        </Badge>
-      )
+      return <Badge variant={statusVariant[s] ?? "secondary"}>{s}</Badge>
     },
   },
   {

@@ -1,7 +1,13 @@
-import { createFileRoute, Link, Outlet, redirect, useMatches } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  redirect,
+  useMatches,
+} from "@tanstack/react-router"
 
-import { SitesService, AccountsService } from "@/client"
+import { AccountsService, SitesService } from "@/client"
 import { Footer } from "@/components/Common/Footer"
 import AppSidebar from "@/components/Sidebar/AppSidebar"
 import {
@@ -26,32 +32,48 @@ function AppBreadcrumb() {
 
   // ponytail: findLast not in tsconfig lib target, reverse+find is equivalent
   type AnyParams = Record<string, string>
-  const siteId = [...matches].reverse().find((m) => (m.params as AnyParams)?.siteId)
-    ?.params as { siteId?: string } | undefined
-  const accountId = [...matches].reverse().find((m) => (m.params as AnyParams)?.accountId)
-    ?.params as { accountId?: string } | undefined
+  const siteId = [...matches]
+    .reverse()
+    .find((m) => (m.params as AnyParams)?.siteId)?.params as
+    | { siteId?: string }
+    | undefined
+  const accountId = [...matches]
+    .reverse()
+    .find((m) => (m.params as AnyParams)?.accountId)?.params as
+    | { accountId?: string }
+    | undefined
 
   const onSites = matches.some((m) => m.routeId === "/_layout/sites/")
   const onSiteDetail = !!siteId?.siteId
   const onAccountDetail = !!accountId?.accountId
-  const onBrowser = matches.some((m) => m.routeId === "/_layout/sites/$siteId/accounts/$accountId/browser")
+  const onBrowser = matches.some(
+    (m) => m.routeId === "/_layout/sites/$siteId/accounts/$accountId/browser",
+  )
   const onApiKeys = matches.some((m) => m.routeId === "/_layout/api-keys/")
   const onDashboard = matches.some((m) => m.routeId === "/_layout/")
 
   const { data: site } = useQuery({
     queryKey: ["site", siteId?.siteId],
-    queryFn: () => SitesService.getSite({ siteId: siteId!.siteId! }),
+    queryFn: () => SitesService.getSiteRoute({ siteId: siteId!.siteId! }),
     enabled: !!siteId?.siteId,
   })
 
   const { data: account } = useQuery({
     queryKey: ["account-detail", accountId?.accountId, siteId?.siteId],
-    queryFn: () => AccountsService.getAccount({ siteId: siteId!.siteId!, accountId: accountId!.accountId! }),
+    queryFn: () =>
+      AccountsService.getAccountRoute({
+        siteId: siteId!.siteId!,
+        accountId: accountId!.accountId!,
+      }),
     enabled: !!accountId?.accountId && !!siteId?.siteId,
   })
 
   // build segments: only show depth relevant to current route
-  const segments: { label: string; to?: string; params?: Record<string, string> }[] = []
+  const segments: {
+    label: string
+    to?: string
+    params?: Record<string, string>
+  }[] = []
 
   if (onDashboard && !onSites && !onSiteDetail && !onApiKeys) {
     return null // dashboard has no useful breadcrumb
@@ -85,7 +107,10 @@ function AppBreadcrumb() {
   if (segments.length === 0) return null
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+    <nav
+      aria-label="Breadcrumb"
+      className="flex items-center gap-1.5 text-sm text-muted-foreground"
+    >
       {segments.map((seg, i) => {
         const isLast = i === segments.length - 1
         return (
@@ -100,7 +125,9 @@ function AppBreadcrumb() {
                 {seg.label}
               </Link>
             ) : (
-              <span className={isLast ? "text-foreground font-medium" : ""}>{seg.label}</span>
+              <span className={isLast ? "text-foreground font-medium" : ""}>
+                {seg.label}
+              </span>
             )}
           </span>
         )

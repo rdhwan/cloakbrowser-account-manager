@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AccountsService } from "@/client"
 import type { AccountCreate } from "@/client"
+import { AccountsService } from "@/client"
 
 export const useAccounts = (siteId: string) =>
   useQuery({
@@ -12,7 +12,7 @@ export const useCreateAccount = (siteId: string) => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: AccountCreate) =>
-      AccountsService.createAccount({ siteId, requestBody: data }),
+      AccountsService.createAccountRoute({ siteId, requestBody: data }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounts", siteId] }),
   })
 }

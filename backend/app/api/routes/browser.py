@@ -1,4 +1,5 @@
 """Browser launch/stop/status routes."""
+
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +8,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import ApiKeyOrUser, SessionDep
 from app.crud import get_account, get_accounts, get_site, upsert_profile
 from app.models import (
     BrowserStatus,
@@ -17,7 +18,7 @@ from app.models import (
     RotationAccountStatus,
     RotationResponse,
 )
-from app.services.browser_manager import CloakProfileData
+from app.services.browser_manager import CloakProfileData, BrowserManager
 
 router = APIRouter(tags=["browser"])
 
@@ -26,6 +27,7 @@ router = APIRouter(tags=["browser"])
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _bm(request: Request):  # type: ignore[no-untyped-def]
     return request.app.state.browser_manager
 
@@ -33,12 +35,17 @@ def _bm(request: Request):  # type: ignore[no-untyped-def]
 def _profile_data(account) -> CloakProfileData:  # type: ignore[no-untyped-def]
     """Build CloakProfileData from account.profile, decrypting proxy."""
     p = account.profile
+    site_url: str | None = account.site.url if account.site else None
     if p is None:
-        return CloakProfileData(proxy=None, user_data_dir=None, user_agent=None, launch_args=[])
+        return CloakProfileData(
+            proxy=None, user_data_dir=None, user_agent=None, launch_args=[],
+            start_url=site_url,
+        )
     proxy: str | None = None
     if p.proxy:
         try:
             from app.core.encryption import decrypt
+
             proxy = decrypt(p.proxy)
         except Exception:
             proxy = p.proxy
@@ -62,21 +69,24 @@ def _profile_data(account) -> CloakProfileData:  # type: ignore[no-untyped-def]
         geoip=p.geoip if p.geoip is not None else True,
         clipboard_sync=p.clipboard_sync if p.clipboard_sync is not None else True,
         color_scheme=p.color_scheme.value if p.color_scheme else "light",
+        start_url=site_url,
     )
 
 
-def _status_response(account_id: uuid.UUID, bm) -> BrowserStatusResponse:  # type: ignore[no-untyped-def]
+def _status_response(account_id: uuid.UUID, bm: BrowserManager) -> BrowserStatusResponse:  # type: ignore[no-untyped-def]
     state = bm.get_state(account_id)
     if state is None:
-        return BrowserStatusResponse(account_id=account_id, status=BrowserStatus.stopped)
+        return BrowserStatusResponse(
+            account_id=account_id, status=BrowserStatus.stopped
+        )
     return BrowserStatusResponse(
         account_id=account_id,
         status=BrowserStatus(bm.get_status(account_id)),
         cdp_port=state.cdp_port,
         vnc_port=state.vnc_port,
         display=state.display,
-        cdp_url=f"ws://localhost:{state.cdp_port}",
-        cdp_http_url=f"http://localhost:{state.cdp_port}",
+        cdp_url=f"/api/v1/accounts/{account_id}/cdp/ws",
+        cdp_http_url=f"/api/v1/accounts/{account_id}/cdp/json",
     )
 
 
@@ -84,12 +94,15 @@ def _status_response(account_id: uuid.UUID, bm) -> BrowserStatusResponse:  # typ
 # Per-account routes
 # ---------------------------------------------------------------------------
 
-@router.post("/accounts/{account_id}/browser/launch", response_model=BrowserStatusResponse)
+
+@router.post(
+    "/accounts/{account_id}/browser/launch", response_model=BrowserStatusResponse
+)
 async def launch_browser(
     account_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     account = get_account(session, account_id, current_user.id)
     if not account:
@@ -104,7 +117,7 @@ async def stop_browser(
     account_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     account = get_account(session, account_id, current_user.id)
     if not account:
@@ -113,12 +126,14 @@ async def stop_browser(
     return Message(message="Browser stopped")
 
 
-@router.get("/accounts/{account_id}/browser/status", response_model=BrowserStatusResponse)
+@router.get(
+    "/accounts/{account_id}/browser/status", response_model=BrowserStatusResponse
+)
 def browser_status(
     account_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     account = get_account(session, account_id, current_user.id)
     if not account:
@@ -130,6 +145,7 @@ def browser_status(
 # Rotate proxy
 # ---------------------------------------------------------------------------
 
+
 class RotateBody(BaseModel):
     proxy: str
 
@@ -140,14 +156,16 @@ async def rotate_proxy(
     body: RotateBody,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     account = get_account(session, account_id, current_user.id)
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
 
     # Save new proxy (upsert_profile encrypts it)
-    upsert_profile(session, account_id, CloakProfileUpdate(proxy=body.proxy), current_user.id)
+    upsert_profile(
+        session, account_id, CloakProfileUpdate(proxy=body.proxy), current_user.id
+    )
     # Refresh account so profile has updated proxy
     session.refresh(account)
 
@@ -171,12 +189,15 @@ async def rotate_proxy(
 # Site-wide bulk routes
 # ---------------------------------------------------------------------------
 
-@router.post("/sites/{site_id}/browser/launch-all", response_model=list[RotationAccountStatus])
+
+@router.post(
+    "/sites/{site_id}/browser/launch-all", response_model=list[RotationAccountStatus]
+)
 async def launch_all(
     site_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     site = get_site(session, site_id, current_user.id)
     if not site:
@@ -193,8 +214,11 @@ async def launch_all(
                 label=account.label,
                 status=account.status,
                 browser_status=BrowserStatus(bm.get_status(account.id)),
-                cdp_url=f"ws://localhost:{bm.get_state(account.id).cdp_port}"
-                if bm.get_state(account.id) else None,
+                cdp_url=(
+                    f"ws://localhost:{bm.get_state(account.id).cdp_port}"
+                    if bm.get_state(account.id)
+                    else None
+                ),
             )
         except Exception as exc:  # noqa: BLE001
             return RotationAccountStatus(
@@ -205,7 +229,9 @@ async def launch_all(
                 cdp_url=None,
             )
 
-    results = await asyncio.gather(*[_launch_one(a) for a in accounts], return_exceptions=True)
+    results = await asyncio.gather(
+        *[_launch_one(a) for a in accounts], return_exceptions=True
+    )
     # return_exceptions=True means exceptions land as values; _launch_one already catches internally
     return [r for r in results if isinstance(r, RotationAccountStatus)]
 
@@ -215,7 +241,7 @@ async def screenshot(
     account_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     """Take screenshot via CDP Page.captureScreenshot. Returns PNG bytes."""
     import asyncio
@@ -245,7 +271,15 @@ async def screenshot(
 
         ws_url = page_targets[0]["webSocketDebuggerUrl"]
         async with websockets.connect(ws_url) as ws:
-            await ws.send(json.dumps({"id": 1, "method": "Page.captureScreenshot", "params": {"format": "png"}}))
+            await ws.send(
+                json.dumps(
+                    {
+                        "id": 1,
+                        "method": "Page.captureScreenshot",
+                        "params": {"format": "png"},
+                    }
+                )
+            )
             raw = await asyncio.wait_for(ws.recv(), timeout=10.0)
         data = json.loads(raw)
         png_b64 = data.get("result", {}).get("data")
@@ -263,7 +297,7 @@ async def stop_all(
     site_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ):
     site = get_site(session, site_id, current_user.id)
     if not site:

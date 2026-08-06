@@ -51,7 +51,7 @@ const AddSite = () => {
 
   const mutation = useMutation({
     mutationFn: (data: SiteCreate) =>
-      SitesService.createSite({ requestBody: data }),
+      SitesService.createSiteRoute({ requestBody: data }),
     onSuccess: () => {
       showSuccessToast("Site created successfully")
       form.reset()

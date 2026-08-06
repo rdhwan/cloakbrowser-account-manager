@@ -1,4 +1,5 @@
 """VNC WebSocket RFB proxy — plan 06."""
+
 from __future__ import annotations
 
 import logging
@@ -33,7 +34,7 @@ def _parse_kasmvnc_clipboard(data: bytes) -> str | None:
         offset += 1
         if offset + mime_len > len(data):
             break
-        mime_type = data[offset:offset + mime_len]
+        mime_type = data[offset : offset + mime_len]
         offset += mime_len
         if offset + 4 > len(data):
             break
@@ -65,11 +66,11 @@ def _build_server_cut_text(text: str) -> bytes:
 
 # Client→server message sizes (fixed, except 2 and 6 which encode length)
 _RFB_MSG_SIZE: dict[int, int | None] = {
-    0: 20,    # SetPixelFormat
+    0: 20,  # SetPixelFormat
     2: None,  # SetEncodings — 4 + numEncodings*4 (rewritten to strip bad pseudo-encodings)
-    3: 10,    # FramebufferUpdateRequest
-    4: 8,     # KeyEvent
-    5: 6,     # PointerEvent
+    3: 10,  # FramebufferUpdateRequest
+    4: 8,  # KeyEvent
+    5: 6,  # PointerEvent
     6: None,  # ClientCutText — 8 + length
 }
 
@@ -78,8 +79,8 @@ _RFB_MSG_SIZE: dict[int, int | None] = {
 _RFB_EXTENSION_SIZE: dict[int, int] = {
     150: 10,  # EnableContinuousUpdates (1+1+2+2+2+2)
     248: 10,  # QEMU-like key event (observed from noVNC 1.4.0)
-    252: 4,   # xvp (1+1+1+1)
-    255: 4,   # QEMU audio control (1+1+2) — noVNC QEMUExtendedKeyEvent is actually 12
+    252: 4,  # xvp (1+1+1+1)
+    255: 4,  # QEMU audio control (1+1+2) — noVNC QEMUExtendedKeyEvent is actually 12
 }
 
 # Whitelist of encodings safe to send to KasmVNC.
@@ -87,17 +88,17 @@ _RFB_EXTENSION_SIZE: dict[int, int] = {
 # we ONLY keep known-good encodings.
 _ALLOWED_ENCODINGS: set[int] = {
     # Framebuffer encodings (standard RFB)
-    0,    # Raw
-    1,    # CopyRect
-    2,    # RRE
-    5,    # Hextile
-    7,    # Tight
-    16,   # ZRLE
+    0,  # Raw
+    1,  # CopyRect
+    2,  # RRE
+    5,  # Hextile
+    7,  # Tight
+    16,  # ZRLE
     # Safe pseudo-encodings
     -239,  # Cursor (0xFFFFFF11) — cursor shape
     -224,  # LastRect (0xFFFFFF20) — performance optimization
     # Tight quality/compress levels (these are just hints)
-    *range(-32, -22),    # quality levels 0-9
+    *range(-32, -22),  # quality levels 0-9
     *range(-256, -246),  # compress levels 0-9
 }
 
@@ -136,8 +137,14 @@ def _rewrite_set_encodings(data: bytes, offset: int, msg_len: int) -> bytes:
         else:
             stripped.append(enc)
     if not stripped:
-        return data[offset:offset + msg_len]
-    logger.info("RFB filter: SetEncodings keeping %d: %s, stripped %d: %s", len(kept), kept, len(stripped), stripped)
+        return data[offset : offset + msg_len]
+    logger.info(
+        "RFB filter: SetEncodings keeping %d: %s, stripped %d: %s",
+        len(kept),
+        kept,
+        len(stripped),
+        stripped,
+    )
     result = struct.pack(">BxH", 2, len(kept))
     for enc in kept:
         result += struct.pack(">i", enc)
@@ -173,7 +180,11 @@ def _filter_rfb_client_messages(data: bytes) -> bytes:
         if msg_len is None:
             logger.info(
                 "RFB filter: DROPPING unknown type=%d at offset=%d/%d, skipping %d trailing bytes, hex=%s",
-                msg_type, offset, len(data), len(data) - offset, data[offset:offset + 20].hex(),
+                msg_type,
+                offset,
+                len(data),
+                len(data) - offset,
+                data[offset : offset + 20].hex(),
             )
             break
         if offset + msg_len > len(data):
@@ -181,25 +192,39 @@ def _filter_rfb_client_messages(data: bytes) -> bytes:
             # the RFB stream (KasmVNC buffers partial reads across frames).
             logger.warning(
                 "RFB filter: DROPPING incomplete type=%d need=%d have=%d — would desync stream",
-                msg_type, msg_len, len(data) - offset,
+                msg_type,
+                msg_len,
+                len(data) - offset,
             )
             break
         msg_idx += 1
         if msg_type in _RFB_MSG_SIZE:
             # Standard RFB type — keep (with rewrites for KasmVNC compatibility)
-            logger.debug("RFB filter: KEEP type=%d len=%d at offset=%d (msg #%d in frame)", msg_type, msg_len, offset, msg_idx)
+            logger.debug(
+                "RFB filter: KEEP type=%d len=%d at offset=%d (msg #%d in frame)",
+                msg_type,
+                msg_len,
+                offset,
+                msg_idx,
+            )
             if msg_type == 2:  # SetEncodings — whitelist safe encodings
                 result.extend(_rewrite_set_encodings(data, offset, msg_len))
             elif msg_type == 5:  # PointerEvent — expand to KasmVNC's 11-byte format
                 result.extend(_rewrite_pointer_event(data, offset))
             else:
-                result.extend(data[offset:offset + msg_len])
+                result.extend(data[offset : offset + msg_len])
         else:
             # Extension type (150, 248, etc.) — skip but continue parsing
-            logger.debug("RFB filter: SKIP extension type=%d len=%d at offset=%d (msg #%d in frame)", msg_type, msg_len, offset, msg_idx)
+            logger.debug(
+                "RFB filter: SKIP extension type=%d len=%d at offset=%d (msg #%d in frame)",
+                msg_type,
+                msg_len,
+                offset,
+                msg_idx,
+            )
         offset += msg_len
-    if len(result) != len(data):
-        logger.info("RFB filter: input=%d output=%d (delta %+d bytes)", len(data), len(result), len(result) - len(data))
+    # if len(result) != len(data):
+    #     logger.info("RFB filter: input=%d output=%d (delta %+d bytes)", len(data), len(result), len(result) - len(data))
     return bytes(result)
 
 
@@ -224,7 +249,9 @@ async def vnc_proxy(
         await websocket.close(code=4401)
         return
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
+        )
         token_data = TokenPayload(**payload)
     except (Exception, ValidationError):
         await websocket.close(code=4401)
@@ -258,14 +285,15 @@ async def vnc_proxy(
             vnc_url,
             subprotocols=["binary"],
             origin=f"http://127.0.0.1:{vnc_port}",
-            max_size=None,       # VNC frames can be large (1920x1080 framebuffer)
+            max_size=None,  # VNC frames can be large (1920x1080 framebuffer)
             ping_interval=None,  # KasmVNC doesn't respond to WS pings
             ping_timeout=None,
-            compression=None,    # KasmVNC can't handle permessage-deflate
+            compression=None,  # KasmVNC can't handle permessage-deflate
         ) as vnc_ws:
             logger.info(
                 "VNC proxy: connected to KasmVNC for account=%s (subprotocol=%s)",
-                account_id, vnc_ws.subprotocol,
+                account_id,
+                vnc_ws.subprotocol,
             )
 
             async def client_to_vnc() -> None:
@@ -279,7 +307,9 @@ async def vnc_proxy(
                         if msg_type == "websocket.disconnect":
                             logger.info(
                                 "VNC proxy [c->v]: client disconnect (code=%s) after %d msgs (%d dropped)",
-                                msg.get("code"), count, dropped,
+                                msg.get("code"),
+                                count,
+                                dropped,
                             )
                             break
                         if "bytes" in msg and msg["bytes"]:
@@ -289,7 +319,12 @@ async def vnc_proxy(
 
                             # First 3 messages are RFB handshake — forward as-is
                             if handshake <= 3:
-                                logger.debug("VNC handshake #%d: %d bytes hex=%s", handshake, len(data), data[:20].hex())
+                                logger.debug(
+                                    "VNC handshake #%d: %d bytes hex=%s",
+                                    handshake,
+                                    len(data),
+                                    data[:20].hex(),
+                                )
                                 await vnc_ws.send(data)
                                 continue
 
@@ -300,11 +335,17 @@ async def vnc_proxy(
                                 if filtered[0] not in _RFB_MSG_SIZE:
                                     logger.error(
                                         "RFB SAFETY: refusing to send data with invalid first byte=%d hex=%s",
-                                        filtered[0], filtered[:20].hex(),
+                                        filtered[0],
+                                        filtered[:20].hex(),
                                     )
                                     dropped += 1
                                     continue
-                                logger.debug("VNC send: %d bytes first_type=%d hex=%s", len(filtered), filtered[0], filtered[:100].hex())
+                                logger.debug(
+                                    "VNC send: %d bytes first_type=%d hex=%s",
+                                    len(filtered),
+                                    filtered[0],
+                                    filtered[:100].hex(),
+                                )
                                 await vnc_ws.send(filtered)
                             else:
                                 dropped += 1
@@ -318,11 +359,25 @@ async def vnc_proxy(
                             )
                             dropped += 1
                         else:
-                            logger.warning("VNC proxy [c->v]: unhandled msg keys=%s type=%s", list(msg.keys()), msg_type)
+                            logger.warning(
+                                "VNC proxy [c->v]: unhandled msg keys=%s type=%s",
+                                list(msg.keys()),
+                                msg_type,
+                            )
                 except WebSocketDisconnect as exc:
-                    logger.info("VNC proxy [c->v]: WebSocketDisconnect code=%s after %d msgs (%d dropped)", exc.code, count, dropped)
+                    logger.info(
+                        "VNC proxy [c->v]: WebSocketDisconnect code=%s after %d msgs (%d dropped)",
+                        exc.code,
+                        count,
+                        dropped,
+                    )
                 except Exception as exc:
-                    logger.warning("VNC proxy [c->v]: %s: %s (after %d msgs)", type(exc).__name__, exc, count)
+                    logger.warning(
+                        "VNC proxy [c->v]: %s: %s (after %d msgs)",
+                        type(exc).__name__,
+                        exc,
+                        count,
+                    )
 
             async def vnc_to_client() -> None:
                 count = 0
@@ -336,26 +391,48 @@ async def vnc_proxy(
                                 # ServerCutText (type 3) so noVNC can handle it
                                 text = _parse_kasmvnc_clipboard(msg)
                                 if text:
-                                    logger.info("VNC proxy [v->c]: clipboard %d chars", len(text))
-                                    await websocket.send_bytes(_build_server_cut_text(text))
+                                    logger.info(
+                                        "VNC proxy [v->c]: clipboard %d chars",
+                                        len(text),
+                                    )
+                                    await websocket.send_bytes(
+                                        _build_server_cut_text(text)
+                                    )
                                 else:
-                                    logger.info("VNC proxy [v->c]: dropped type 180 (no text/plain)")
+                                    logger.info(
+                                        "VNC proxy [v->c]: dropped type 180 (no text/plain)"
+                                    )
                                 continue
                             await websocket.send_bytes(msg)
                         elif isinstance(msg, bytes):
                             await websocket.send_bytes(msg)
                         else:
                             await websocket.send_text(msg)
-                    logger.info("VNC proxy [v->c]: KasmVNC stream ended after %d msgs (close_code=%s)", count, vnc_ws.close_code)
+                    logger.info(
+                        "VNC proxy [v->c]: KasmVNC stream ended after %d msgs (close_code=%s)",
+                        count,
+                        vnc_ws.close_code,
+                    )
                 except WebSocketDisconnect as exc:
-                    logger.info("VNC proxy [v->c]: client disconnect code=%s after %d msgs", exc.code, count)
+                    logger.info(
+                        "VNC proxy [v->c]: client disconnect code=%s after %d msgs",
+                        exc.code,
+                        count,
+                    )
                 except Exception as exc:
-                    logger.warning("VNC proxy [v->c]: %s: %s (after %d msgs)", type(exc).__name__, exc, count)
+                    logger.warning(
+                        "VNC proxy [v->c]: %s: %s (after %d msgs)",
+                        type(exc).__name__,
+                        exc,
+                        count,
+                    )
 
             c2v = asyncio.create_task(client_to_vnc(), name="c2v")
             v2c = asyncio.create_task(vnc_to_client(), name="v2c")
 
-            done, pending = await asyncio.wait([c2v, v2c], return_when=asyncio.FIRST_COMPLETED)
+            done, pending = await asyncio.wait(
+                [c2v, v2c], return_when=asyncio.FIRST_COMPLETED
+            )
             logger.info(
                 "VNC proxy: finished=%s pending=%s account=%s",
                 [t.get_name() for t in done],
@@ -366,7 +443,12 @@ async def vnc_proxy(
                 task.cancel()
 
     except Exception as exc:
-        logger.error("VNC proxy connect error for account=%s: %s: %s", account_id, type(exc).__name__, exc)
+        logger.error(
+            "VNC proxy connect error for account=%s: %s: %s",
+            account_id,
+            type(exc).__name__,
+            exc,
+        )
     finally:
         try:
             await websocket.close()

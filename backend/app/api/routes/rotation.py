@@ -7,6 +7,8 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from sqlmodel import SQLModel
 
+from app.api.routes.cdp import _raw_token
+
 from app.api.deps import ApiKeyOrUser, CurrentUser, SessionDep
 from app.crud import get_accounts, get_site
 from app.models import (
@@ -53,6 +55,8 @@ async def rotate(
 
     account_ids = [a.id for a in active]
     account_id = get_next_account_id(site_id, account_ids)
+    if account_id is None:
+        raise HTTPException(status_code=404, detail="No account available for rotation")
     account = next(a for a in active if a.id == account_id)
 
     status = bm.get_status(account_id)
@@ -61,19 +65,24 @@ async def rotate(
         await bm.start(account_id, _profile_data(account))
 
     # reset idle timer if configured
-    if site.idle_timeout_seconds > 0:
-        bm.reset_idle_timer(account_id, site.idle_timeout_seconds)
+    if site.idle_timeout_seconds != 0:
+        bm.set_idle_timer(account_id, site.idle_timeout_seconds)
 
     state = bm.get_state(account_id)
     idle_resets_at = (
         datetime.now(timezone.utc) + timedelta(seconds=site.idle_timeout_seconds)
         if site.idle_timeout_seconds > 0 else None
     )
+    token = _raw_token(request)
+    base = str(request.base_url).rstrip("/")
+    base_ws = base.replace("http://", "ws://").replace("https://", "wss://")
     return RotationResponse(
         account_id=account_id,
         label=account.label,
-        cdp_url=f"ws://localhost:{state.cdp_port}" if state else "",
-        cdp_http_url=f"http://localhost:{state.cdp_port}" if state else "",
+        # HTTP base for Playwright connect_over_cdp() — probe /json/version from this
+        cdp_url=f"{base}/api/v1/accounts/{account_id}/cdp/json" if state else "",
+        # Full ws:// URL with auth token for direct WebSocket connect
+        cdp_ws_url=f"{base_ws}/api/v1/accounts/{account_id}/cdp/ws?token={token}" if state else "",
         browser_status=BrowserStatus(bm.get_status(account_id)),
         idle_timeout_seconds=site.idle_timeout_seconds,
         idle_resets_at=idle_resets_at,
@@ -100,7 +109,7 @@ def rotation_accounts(
             label=a.label,
             status=a.status,
             browser_status=BrowserStatus(bm.get_status(a.id)),
-            cdp_url=f"ws://localhost:{bm.get_state(a.id).cdp_port}" if bm.get_state(a.id) else None,
+            cdp_url=f"/api/v1/accounts/{a.id}/cdp/ws" if bm.get_state(a.id) else None,
         )
         for a in accounts
     ]

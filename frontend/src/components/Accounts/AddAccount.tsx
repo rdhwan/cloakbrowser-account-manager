@@ -55,7 +55,7 @@ const AddAccount = ({ siteId }: AddAccountProps) => {
 
   const mutation = useMutation({
     mutationFn: (data: AccountCreate) =>
-      AccountsService.createAccount({ siteId, requestBody: data }),
+      AccountsService.createAccountRoute({ siteId, requestBody: data }),
     onSuccess: () => {
       showSuccessToast("Account created successfully")
       form.reset()
@@ -80,9 +80,7 @@ const AddAccount = ({ siteId }: AddAccountProps) => {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New Account</DialogTitle>
-          <DialogDescription>
-            Add a new account to this site.
-          </DialogDescription>
+          <DialogDescription>Add a new account to this site.</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">

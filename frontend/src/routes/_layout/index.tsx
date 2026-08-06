@@ -1,20 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Globe, KeyRound } from "lucide-react"
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import useAuth from "@/hooks/useAuth"
+import { useApiKeys } from "@/hooks/useApiKeys"
+import { useSites } from "@/hooks/useSites"
 
 export const Route = createFileRoute("/_layout/")({
   component: Dashboard,
   head: () => ({
     meta: [
       {
-        title: "Dashboard - FastAPI Cloud",
+        title: "Dashboard - CBAM",
       },
     ],
   }),
@@ -22,6 +19,13 @@ export const Route = createFileRoute("/_layout/")({
 
 function Dashboard() {
   const { user: currentUser } = useAuth()
+  const { data: sitesData, isLoading: sitesLoading } = useSites()
+  const { data: apiKeysData, isLoading: apiKeysLoading } = useApiKeys()
+
+  const sitesCount = sitesLoading ? "—" : sitesData?.count ?? 0
+  const activeKeysCount = apiKeysLoading
+    ? "—"
+    : apiKeysData?.data.filter((k) => k.is_active).length ?? 0
 
   return (
     <div className="flex flex-col gap-8">
@@ -39,7 +43,7 @@ function Dashboard() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-3xl font-bold">0</p>
+              <p className="text-3xl font-bold">{sitesCount}</p>
               <p className="text-muted-foreground text-sm mt-1">Total sites</p>
             </CardContent>
           </Card>
@@ -54,7 +58,7 @@ function Dashboard() {
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-3xl font-bold">0</p>
+              <p className="text-3xl font-bold">{activeKeysCount}</p>
               <p className="text-muted-foreground text-sm mt-1">Active keys</p>
             </CardContent>
           </Card>

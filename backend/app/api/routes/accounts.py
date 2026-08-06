@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import ApiKeyOrUser, SessionDep
 from app.crud import (
     bulk_update_account_status,
     create_account,
@@ -34,7 +34,7 @@ def _get_bm(request: Request):  # type: ignore[no-untyped-def]
 
 @router.get("/", response_model=AccountsPublic)
 def list_accounts(
-    site_id: uuid.UUID, session: SessionDep, current_user: CurrentUser, request: Request
+    site_id: uuid.UUID, session: SessionDep, current_user: ApiKeyOrUser, request: Request
 ) -> Any:
     accounts, count = get_accounts(session, site_id, current_user.id)
     bm = _get_bm(request)
@@ -49,7 +49,7 @@ def list_accounts(
 def create_account_route(
     site_id: uuid.UUID,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     account_in: AccountCreate,
 ) -> Any:
     site = get_site(session, site_id, current_user.id)
@@ -63,7 +63,7 @@ def get_account_route(
     site_id: uuid.UUID,
     account_id: uuid.UUID,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
     if not account or account.site_id != site_id:
@@ -76,7 +76,7 @@ def update_account_route(
     site_id: uuid.UUID,
     account_id: uuid.UUID,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     account_in: AccountUpdate,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
@@ -91,7 +91,7 @@ async def delete_account_route(
     account_id: uuid.UUID,
     request: Request,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
 ) -> Any:
     account = get_account(session, account_id, current_user.id)
     if not account or account.site_id != site_id:
@@ -105,7 +105,7 @@ async def delete_account_route(
 def bulk_status_route(
     site_id: uuid.UUID,
     session: SessionDep,
-    current_user: CurrentUser,
+    current_user: ApiKeyOrUser,
     body: BulkStatusUpdate,
 ) -> Any:
     updated = bulk_update_account_status(session, body.account_ids, body.status, current_user.id)

@@ -8,7 +8,7 @@ import {
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
-import { LoginService } from "@/client"
+
 import { AuthLayout } from "@/components/Common/AuthLayout"
 import {
   Form,
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/recover-password")({
   head: () => ({
     meta: [
       {
-        title: "Recover Password - FastAPI Cloud",
+        title: "Recover Password - CBAM",
       },
     ],
   }),
@@ -58,9 +58,10 @@ function RecoverPassword() {
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
   const recoverPassword = async (data: FormData) => {
-    await LoginService.recoverPassword({
-      email: data.email,
+    const res = await fetch(`/api/v1/password-recovery/${encodeURIComponent(data.email)}`, {
+      method: "POST",
     })
+    if (!res.ok) throw new Error((await res.json())?.detail ?? "Request failed")
   }
 
   const mutation = useMutation({

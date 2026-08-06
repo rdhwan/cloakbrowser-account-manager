@@ -9,7 +9,7 @@ import {
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
-import { LoginService } from "@/client"
+
 import { AuthLayout } from "@/components/Common/AuthLayout"
 import {
   Form,
@@ -60,7 +60,7 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       {
-        title: "Reset Password - FastAPI Cloud",
+        title: "Reset Password - CBAM",
       },
     ],
   }),
@@ -82,8 +82,14 @@ function ResetPassword() {
   })
 
   const mutation = useMutation({
-    mutationFn: (data: { new_password: string; token: string }) =>
-      LoginService.resetPassword({ requestBody: data }),
+    mutationFn: async (data: { new_password: string; token: string }) => {
+      const res = await fetch("/api/v1/reset-password/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      })
+      if (!res.ok) throw new Error((await res.json())?.detail ?? "Request failed")
+    },
     onSuccess: () => {
       showSuccessToast("Password updated successfully")
       form.reset()

@@ -46,8 +46,10 @@ export function getSiteColumns(
       accessorKey: "running_count",
       header: "Running",
       cell: ({ row }) => (
-        <Badge variant={row.original.running_count > 0 ? "default" : "secondary"}>
-          {row.original.running_count}
+        <Badge
+          variant={(row.original.running_count ?? 0) > 0 ? "default" : "secondary"}
+        >
+          {row.original.running_count ?? 0}
         </Badge>
       ),
     },

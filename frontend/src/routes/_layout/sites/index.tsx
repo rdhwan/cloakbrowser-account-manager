@@ -1,13 +1,14 @@
-import { zodResolver } from "@hookform/resolvers/zod"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { Plus } from "lucide-react"
-import { useState } from "react"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
+import { zodResolver } from "@hookform/resolvers/zod";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
-import { StatusBadge } from "@/components/Common/StatusBadge"
-import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
+import { StatusBadge } from "@/components/Common/StatusBadge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -17,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog"
+} from "@/components/ui/dialog";
 import {
   Form,
   FormControl,
@@ -25,9 +26,9 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { LoadingButton } from "@/components/ui/loading-button"
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   Table,
   TableBody,
@@ -35,16 +36,15 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import useCustomToast from "@/hooks/useCustomToast"
-import { useCreateSite, useSites } from "@/hooks/useSites"
-import { handleError } from "@/utils"
+} from "@/components/ui/table";
+import useCustomToast from "@/hooks/useCustomToast";
+import { useCreateSite, useSites } from "@/hooks/useSites";
+import { handleError } from "@/utils";
 
 export const Route = createFileRoute("/_layout/sites/")({
   component: SitesPage,
   head: () => ({ meta: [{ title: "Sites" }] }),
-})
+});
 
 const formSchema = z.object({
   name: z.string().min(1, { message: "Name is required" }),
@@ -52,14 +52,14 @@ const formSchema = z.object({
   notes: z.string().optional(),
   rotation_enabled: z.boolean(),
   max_concurrency: z.number().int().min(1).max(100),
-  idle_timeout_seconds: z.number().int().min(0),
-})
-type FormData = z.infer<typeof formSchema>
+  idle_timeout_seconds: z.number().int().min(-1),
+});
+type FormData = z.infer<typeof formSchema>;
 
 function NewSiteDialog() {
-  const [open, setOpen] = useState(false)
-  const { showSuccessToast, showErrorToast } = useCustomToast()
-  const mutation = useCreateSite()
+  const [open, setOpen] = useState(false);
+  const { showSuccessToast, showErrorToast } = useCustomToast();
+  const mutation = useCreateSite();
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     mode: "onBlur",
@@ -71,17 +71,17 @@ function NewSiteDialog() {
       max_concurrency: 5,
       idle_timeout_seconds: 300,
     },
-  })
+  });
 
   const onSubmit = (data: FormData) =>
     mutation.mutate(data, {
       onSuccess: () => {
-        showSuccessToast("Site created")
-        form.reset()
-        setOpen(false)
+        showSuccessToast("Site created");
+        form.reset();
+        setOpen(false);
       },
       onError: (err) => handleError.call(showErrorToast, err as any),
-    })
+    });
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -94,7 +94,9 @@ function NewSiteDialog() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New Site</DialogTitle>
-          <DialogDescription>Add a site to manage accounts for.</DialogDescription>
+          <DialogDescription>
+            Add a site to manage accounts for.
+          </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
@@ -191,40 +193,50 @@ function NewSiteDialog() {
                       onCheckedChange={field.onChange}
                     />
                   </FormControl>
-                  <FormLabel className="cursor-pointer">Enable rotation</FormLabel>
+                  <FormLabel className="cursor-pointer">
+                    Enable rotation
+                  </FormLabel>
                 </FormItem>
               )}
             />
             <DialogFooter>
               <DialogClose asChild>
-                <Button variant="outline" disabled={mutation.isPending}>Cancel</Button>
+                <Button variant="outline" disabled={mutation.isPending}>
+                  Cancel
+                </Button>
               </DialogClose>
-              <LoadingButton type="submit" loading={mutation.isPending}>Save</LoadingButton>
+              <LoadingButton type="submit" loading={mutation.isPending}>
+                Save
+              </LoadingButton>
             </DialogFooter>
           </form>
         </Form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function SitesPage() {
-  const navigate = useNavigate()
-  const { data: sites, isLoading, isError, error } = useSites()
+  const navigate = useNavigate();
+  const { data: sites, isLoading, isError, error } = useSites();
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Sites</h1>
-          <p className="text-muted-foreground">Manage sites and their accounts</p>
+          <p className="text-muted-foreground">
+            Manage sites and their accounts
+          </p>
         </div>
         <NewSiteDialog />
       </div>
 
       {isError && (
         <Alert variant="destructive">
-          <AlertDescription>{(error as Error)?.message ?? "Failed to load sites."}</AlertDescription>
+          <AlertDescription>
+            {(error as Error)?.message ?? "Failed to load sites."}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -272,10 +284,12 @@ function SitesPage() {
                   {site.url}
                 </a>
               </TableCell>
-              <TableCell className="tabular-nums">{site.account_count}</TableCell>
+              <TableCell className="tabular-nums">
+                {site.account_count}
+              </TableCell>
               <TableCell>
                 <StatusBadge
-                  status={site.running_count > 0 ? "running" : "stopped"}
+                  status={(site.running_count ?? 0) > 0 ? "running" : "stopped"}
                   type="browser"
                 />
               </TableCell>
@@ -290,7 +304,10 @@ function SitesPage() {
           ))}
           {!isLoading && !sites?.data.length && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
+              <TableCell
+                colSpan={5}
+                className="h-32 text-center text-muted-foreground"
+              >
                 No sites yet. Create one to get started.
               </TableCell>
             </TableRow>
@@ -298,5 +315,5 @@ function SitesPage() {
         </TableBody>
       </Table>
     </div>
-  )
+  );
 }
