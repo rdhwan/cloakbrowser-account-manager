@@ -24,7 +24,7 @@ dependencies = [
     "websockets>=12.0,<13.0",
     "playwright>=1.44,<2",
     "cloakbrowser[geoip]>=0.5.3",
-    "redis[asyncio]>=5.0.0,<6.0.0",
+    "redis[asyncio]>=8.1.0,<9.0.0",
 ]
 
 [dependency-groups]
