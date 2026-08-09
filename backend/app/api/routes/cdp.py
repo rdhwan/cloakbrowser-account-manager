@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from typing import Any
 
@@ -124,6 +125,13 @@ async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  #
     """Bidirectional proxy between FastAPI WebSocket and websockets connection."""
     c2b_count = 0
     b2c_count = 0
+    _last_reset: float = 0.0  # ponytail: shared debounce state; closures mutate via list trick below
+    _last_reset_box = [0.0]  # mutable container so both inner funcs share one clock
+
+    def _maybe_reset() -> None:
+        if reset_fn and time.monotonic() - _last_reset_box[0] >= 5.0:
+            reset_fn()
+            _last_reset_box[0] = time.monotonic()
 
     async def client_to_backend() -> None:
         nonlocal c2b_count
@@ -133,14 +141,12 @@ async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  #
                 if "bytes" in msg and msg["bytes"] is not None:
                     await backend_ws.send(msg["bytes"])
                     c2b_count += 1
-                    if reset_fn:
-                        reset_fn()
+                    _maybe_reset()
                 elif "text" in msg and msg["text"] is not None:
                     logger.debug("CDP c→b msg #%d: %.200s", c2b_count + 1, msg["text"])
                     await backend_ws.send(msg["text"])
                     c2b_count += 1
-                    if reset_fn:
-                        reset_fn()
+                    _maybe_reset()
         except (WebSocketDisconnect, ConnectionResetError):
             logger.debug("CDP c→b disconnected after %d msgs", c2b_count)
         except Exception as exc:
@@ -156,15 +162,14 @@ async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  #
                     logger.debug("CDP b→c msg #%d: %.200s", b2c_count + 1, message)
                     await client_ws.send_text(message)
                 b2c_count += 1
-                if reset_fn:
-                    reset_fn()
+                _maybe_reset()
         except (WebSocketDisconnect, ConnectionResetError):
             logger.debug("CDP b→c disconnected after %d msgs", b2c_count)
         except Exception as exc:
             logger.debug("CDP b→c closed after %d msgs: %s", b2c_count, exc)
 
-    c2b = asyncio.ensure_future(client_to_backend())
-    b2c = asyncio.ensure_future(backend_to_client())
+    c2b = asyncio.create_task(client_to_backend(), name="cdp-c2b")  # Fix 4: named task, exceptions surface
+    b2c = asyncio.create_task(backend_to_client(), name="cdp-b2c")
     _done, pending = await asyncio.wait([c2b, b2c], return_when=asyncio.FIRST_COMPLETED)
     for t in pending:
         t.cancel()
@@ -231,6 +236,7 @@ async def cdp_ws_browser(
         logger.info("CDP WS connecting backend account=%s ws_url=%s", account_id, ws_url)
         async with websockets.connect(ws_url) as backend_ws:
             logger.info("CDP WS backend connected account=%s — piping", account_id)
+            bm.reset_idle_timer(account_id)
             await _cdp_pipe(
                 websocket, backend_ws, reset_fn=lambda: bm.reset_idle_timer(account_id)
             )
@@ -242,6 +248,7 @@ async def cdp_ws_browser(
             await websocket.close()
         except Exception:
             pass
+        bm.reset_idle_timer(account_id)
 
 
 @router.websocket("/accounts/{account_id}/cdp/page/{page_id}")
@@ -287,6 +294,7 @@ async def cdp_ws_page(
         logger.info("CDP page connecting backend account=%s ws_url=%s", account_id, ws_url)
         async with websockets.connect(ws_url) as backend_ws:
             logger.info("CDP page backend connected account=%s page=%s — piping", account_id, page_id)
+            bm.reset_idle_timer(account_id)
             await _cdp_pipe(
                 websocket, backend_ws, reset_fn=lambda: bm.reset_idle_timer(account_id)
             )
@@ -300,3 +308,4 @@ async def cdp_ws_page(
             await websocket.close()
         except Exception:
             pass
+        bm.reset_idle_timer(account_id)

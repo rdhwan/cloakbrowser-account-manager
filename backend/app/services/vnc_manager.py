@@ -39,8 +39,8 @@ class VncManager:
         self,
         display: int,
         ws_port: int,
-        width: int = 1920,
-        height: int = 1080,
+        width: int = 1280,
+        height: int = 720,
     ) -> subprocess.Popen:
         xvnc_bin = shutil.which("Xvnc") or "Xvnc"
         httpd_dir = "/usr/share/kasmvnc/www"
@@ -55,6 +55,8 @@ class VncManager:
             "-DisableBasicAuth",
             "-interface", "127.0.0.1",
             "-AlwaysShared",
+            "-frameRate", "5",
+            # ponytail: frameRate=5 caps idle encode cost; raise if VNC feels choppy
             "-httpd", httpd_dir,
         ]
         log_path = f"/tmp/xvnc-{display}.log"

@@ -64,9 +64,10 @@ async def rotate(
         from app.api.routes.browser import _profile_data
         await bm.start(account_id, _profile_data(account))
 
-    # reset idle timer if configured
-    if site.idle_timeout_seconds != 0:
-        bm.set_idle_timer(account_id, site.idle_timeout_seconds)
+    # ponytail: idle timer disabled — CDP scraper sessions bypass proxy so timer never resets.
+    # Re-enable when scraper calls /vnc/keepalive or routes CDP through CBAM proxy.
+    # if site.idle_timeout_seconds != 0:
+    #     bm.set_idle_timer(account_id, site.idle_timeout_seconds)
 
     state = bm.get_state(account_id)
     idle_resets_at = (

@@ -3,49 +3,56 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 
 logger = logging.getLogger("cloakbrowser.clipboard")
 
 MAX_PAYLOAD = 1_048_576  # 1 MB
 
+# Keep xclip alive per display — it must stay running to serve paste requests
+_xclip_procs: dict[int, asyncio.subprocess.Process] = {}
 
 async def read_clipboard(display: int) -> str:
-    env = {"DISPLAY": f":{display}"}
+    env = {**os.environ, "DISPLAY": f":{display}"}
+    proc = await asyncio.create_subprocess_exec(
+        "xclip", "-selection", "clipboard", "-o",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
     try:
-        proc = await asyncio.wait_for(
-            asyncio.create_subprocess_exec(
-                "xclip", "-o", "-selection", "clipboard",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env={**__import__("os").environ, **env},
-            ),
-            timeout=3.0,
-        )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=3.0)
-        text = stdout.decode("utf-8", errors="replace")
-        if len(text) > MAX_PAYLOAD:
-            raise ValueError("Clipboard payload exceeds 1 MB limit")
-        return text
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
     except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
         logger.warning("read_clipboard timeout display=%d", display)
-        raise
-
+        return ""
+    if proc.returncode != 0:
+        return ""
+    text = stdout[:MAX_PAYLOAD].decode("utf-8", errors="replace")
+    return text
 
 async def write_clipboard(display: int, text: str) -> None:
     if len(text.encode()) > MAX_PAYLOAD:
         raise ValueError("Clipboard payload exceeds 1 MB limit")
-    env = {"DISPLAY": f":{display}"}
-    try:
-        proc = await asyncio.wait_for(
-            asyncio.create_subprocess_exec(
-                "xclip", "-i", "-selection", "clipboard",
-                stdin=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env={**__import__("os").environ, **env},
-            ),
-            timeout=3.0,
-        )
-        await asyncio.wait_for(proc.communicate(text.encode()), timeout=3.0)
-    except asyncio.TimeoutError:
-        logger.warning("write_clipboard timeout display=%d", display)
-        raise
+
+    # Kill previous xclip for this display (it stays alive to serve paste)
+    old = _xclip_procs.pop(display, None)
+    if old and old.returncode is None:
+        old.kill()
+        await old.wait()
+
+    env = {**os.environ, "DISPLAY": f":{display}"}
+    proc = await asyncio.create_subprocess_exec(
+        "xclip", "-selection", "clipboard",
+        stdin=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    # Write stdin then close it — xclip reads it and stays alive as clipboard owner
+    assert proc.stdin is not None
+    proc.stdin.write(text.encode())
+    await proc.stdin.drain()
+    proc.stdin.close()
+
+    # ponytail: don't await proc — xclip must stay alive to serve paste requests
+    _xclip_procs[display] = proc

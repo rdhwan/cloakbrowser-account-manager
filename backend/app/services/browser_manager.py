@@ -11,7 +11,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -20,6 +20,8 @@ from cloakbrowser import launch_persistent_context_async  # type: ignore[import-
 from app.core.config import settings
 
 logger = logging.getLogger("cloakbrowser.browser")
+
+VNC_TIMEOUT_SECONDS = 300  # ponytail: module constant, easy to change
 
 
 # ---------------------------------------------------------------------------
@@ -63,13 +65,13 @@ class RuntimeState:
     pid: int
     display: int
     cdp_port: int
-    vnc_port: int
     context: Any = field(default=None, repr=False)  # BrowserContext
-    timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+    timer: asyncio.Task | None = field(default=None, repr=False)  # ponytail: Task, not TimerHandle — exceptions surface
     timeout_seconds: int = field(default=0)
-    vnc_proc: subprocess.Popen | None = field(
-        default=None, repr=False
-    )  # None = we didn't spawn it
+    vnc_port: int | None = field(default=None)
+    vnc_proc: subprocess.Popen | None = field(default=None, repr=False)
+    vnc_timer: asyncio.Task | None = field(default=None, repr=False)  # ponytail: Task, not TimerHandle
+    is_running: bool = field(default=False)  # Fix 3: cached status flag, avoids live CDP probe
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +260,7 @@ class BrowserManager:
 
     def __init__(self) -> None:
         self._states: dict[UUID, RuntimeState] = {}
+        self._profiles: dict[UUID, CloakProfileData] = {}
         self._lock = asyncio.Lock()
         self._cdp_pool = set(self._CDP_POOL)
         self._display_pool = set(self._DISPLAY_POOL)
@@ -270,7 +273,7 @@ class BrowserManager:
     # ------------------------------------------------------------------
 
     async def start(self, account_id: UUID, profile: CloakProfileData) -> RuntimeState:
-        """Launch CloakBrowser + KasmVNC for an account. Idempotent."""
+        """Launch CloakBrowser for an account. Idempotent. VNC is on-demand via start_vnc()."""
         async with self._lock:
             if account_id in self._states:
                 return self._states[account_id]
@@ -285,32 +288,42 @@ class BrowserManager:
 
             display = min(self._display_pool)
             cdp_port = min(self._cdp_pool)
-            vnc_port = 6100 + (display - 100)
 
             self._display_pool.discard(display)
             self._cdp_pool.discard(cdp_port)
 
         try:
-            vnc_proc = await self._start_vnc(display, vnc_port, profile)
-            pid, ctx = await self._start_browser(account_id, profile, display, cdp_port)
+            ws_port = 6100 + (display - 100)
+            xvnc_proc = await self._start_xvnc(
+                display, ws_port, profile.screen_width or 1920, profile.screen_height or 768
+            )
+            try:
+                pid, ctx = await self._start_browser(account_id, profile, display, cdp_port)
+            except Exception:
+                try:
+                    xvnc_proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
 
             state = RuntimeState(
                 pid=pid,
                 display=display,
                 cdp_port=cdp_port,
-                vnc_port=vnc_port,
                 context=ctx,
-                vnc_proc=vnc_proc,
+                vnc_proc=xvnc_proc,  # Xvnc always running — owns the display
+                vnc_port=None,        # not exposed until start_vnc() called
+                is_running=True,      # Fix 3: set flag on successful start
             )
             async with self._lock:
                 self._states[account_id] = state
+                self._profiles[account_id] = profile
                 self._pending.discard(account_id)
             logger.info(
-                "Started account=%s display=%d cdp=%d vnc=%d",
+                "Started account=%s display=%d cdp=%d",
                 account_id,
                 display,
                 cdp_port,
-                vnc_port,
             )
             return state
         except Exception:
@@ -330,6 +343,8 @@ class BrowserManager:
                 state.timer.cancel()
             self._display_pool.add(state.display)
             self._cdp_pool.add(state.cdp_port)
+            self._profiles.pop(account_id, None)
+            state.is_running = False  # Fix 3: clear cached status flag
 
         try:
             if state.context is not None:
@@ -337,29 +352,31 @@ class BrowserManager:
         except Exception as exc:  # noqa: BLE001
             logger.warning("context.close error account=%s: %s", account_id, exc)
 
-        # bug1/bug2: only kill Xvnc if we spawned it (vnc_proc is not None)
-        if state.vnc_proc is not None:
-            try:
-                state.vnc_proc.terminate()
-                await asyncio.sleep(0.3)
-                if state.vnc_proc.poll() is None:
-                    state.vnc_proc.kill()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("stop vnc error account=%s: %s", account_id, exc)
+        # cancel VNC idle timer before killing procs
+        if state.vnc_timer is not None:
+            state.vnc_timer.cancel()
+            state.vnc_timer = None
+
+        for proc, label in (
+            (state.vnc_proc, "xvnc"),
+        ):
+            if proc is not None:
+                try:
+                    proc.terminate()
+                    await asyncio.sleep(0.3)
+                    if proc.poll() is None:
+                        proc.kill()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("stop %s error account=%s: %s", label, account_id, exc)
 
     def get_status(self, account_id: UUID) -> str:
         state = self._states.get(account_id)
         if state is None:
             return "stopped"
-        # Primary: check context is still open
-        if state.context is not None:
-            try:
-                # BrowserContext.pages is a sync property; non-empty means alive
-                _ = state.context.pages
-                return "running"
-            except Exception:
-                pass
-        # Fallback: OS-level pid check
+        # Fix 3: use cached flag — avoids live CDP round-trip (context.pages) on every request
+        if state.is_running:
+            return "running"
+        # Fallback: OS-level pid check for zombie detection
         try:
             os.kill(state.pid, 0)
             return "running"
@@ -374,22 +391,80 @@ class BrowserManager:
         return self._states.get(account_id)
 
     # ------------------------------------------------------------------
+    # On-demand VNC
+    # ------------------------------------------------------------------
+
+    async def start_vnc(self, account_id: UUID) -> int:
+        """Spawn Xvnc on-demand. Returns ws_port. Idempotent: returns existing port if already running."""
+        state = self._states.get(account_id)
+        if state is None:
+            raise KeyError(account_id)
+        if state.vnc_port is not None:
+            # Already running — reset timer and return
+            self._reset_vnc_timer(account_id)
+            return state.vnc_port
+
+        # ponytail: reuse display number to derive port — display 100 → port 6100, etc.
+        ws_port = 6100 + (state.display - 100)
+        state.vnc_port = ws_port
+        self._reset_vnc_timer(account_id)
+        logger.info(
+            "VNC session opened account=%s display=%d ws_port=%d",
+            account_id,
+            state.display,
+            ws_port,
+        )
+        return ws_port
+
+    async def stop_vnc(self, account_id: UUID) -> None:
+        """Close VNC session. Xvnc keeps running — browser still needs the display."""
+        state = self._states.get(account_id)
+        if state is None or state.vnc_port is None:
+            return
+        if state.vnc_timer:
+            state.vnc_timer.cancel()
+            state.vnc_timer = None
+        state.vnc_port = None
+        logger.info("VNC session closed account=%s", account_id)
+
+    def keepalive_vnc(self, account_id: UUID) -> None:
+        """Reset VNC idle timer. Call periodically from frontend keepalive."""
+        self._reset_vnc_timer(account_id)
+
+    def _reset_vnc_timer(self, account_id: UUID) -> None:
+        state = self._states.get(account_id)
+        if state is None:
+            return
+        if state.vnc_timer:
+            state.vnc_timer.cancel()
+        # Fix 2b: Task instead of TimerHandle — exceptions surface, stop_vnc actually runs
+        async def _vnc_timeout() -> None:
+            await asyncio.sleep(VNC_TIMEOUT_SECONDS)
+            await self.stop_vnc(account_id)
+
+        state.vnc_timer = asyncio.create_task(_vnc_timeout(), name=f"vnc-timeout-{account_id}")
+
+    # ------------------------------------------------------------------
     # Orphan cleanup
     # ------------------------------------------------------------------
 
     async def cleanup_orphans(self) -> None:
         """Kill stale Xvnc/cloakbrowser from previous crashes."""
-        try:
-            subprocess.run(
-                ["pkill", "-f", r"Xvnc :[0-9]"], capture_output=True, timeout=5
-            )
-            # ponytail: anchor to binary path — bare "cloakbrowser" matches project dir in cmdline
-            subprocess.run(
-                ["pkill", "-f", r"/\.cloakbrowser/"], capture_output=True, timeout=5
-            )
-            logger.info("Orphan cleanup done")
-        except FileNotFoundError:
-            pass
+        # Fix 6: async subprocess — don't block event loop on startup
+        for cmd in (
+            ["pkill", "-f", r"Xvnc :[0-9]"],
+            ["pkill", "-f", r"/\.cloakbrowser/"],  # ponytail: anchored to binary path
+        ):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                await proc.wait()
+            except FileNotFoundError:
+                pass
+        logger.info("Orphan cleanup done")
 
     # ------------------------------------------------------------------
     # Idle timer
@@ -405,11 +480,12 @@ class BrowserManager:
         if timeout_seconds <= 0:
             return
         state.timeout_seconds = timeout_seconds
-        loop = asyncio.get_event_loop()
-        state.timer = loop.call_later(
-            timeout_seconds,
-            lambda: asyncio.ensure_future(self.stop(account_id)),
-        )
+        # Fix 2a: Task instead of TimerHandle — exceptions surface, stop() actually runs
+        async def _idle_timeout() -> None:
+            await asyncio.sleep(timeout_seconds)
+            await self.stop(account_id)
+
+        state.timer = asyncio.create_task(_idle_timeout(), name=f"idle-timeout-{account_id}")
 
     def reset_idle_timer(self, account_id: UUID) -> None:  # type: ignore[override]
         state = self._states.get(account_id)
@@ -425,48 +501,42 @@ class BrowserManager:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    async def _start_vnc(
-        self, display: int, ws_port: int, profile: CloakProfileData
-    ) -> subprocess.Popen | None:
-        # bug2: attach to existing Xvnc rather than spawning a second one
-        result = subprocess.run(
-            ["pgrep", "-f", f"Xvnc :{display}"], capture_output=True, text=True
-        )
-        if result.returncode == 0:
-            logger.info("Xvnc already running on :%d — attaching", display)
-            return None  # we don't own it; stop() will leave it alone
-
+    async def _start_xvnc(
+        self, display: int, ws_port: int, width: int, height: int
+    ) -> subprocess.Popen:
+        """Start Xvnc (KasmVNC) — owns the display and serves WebSocket VNC."""
         xvnc_bin = shutil.which("Xvnc") or "Xvnc"
         httpd_dir = "/usr/share/kasmvnc/www"
-        w = profile.screen_width or 1366
-        h = profile.screen_height or 768
-        geometry = f"{w}x{h}"
         cmd = [
             xvnc_bin,
             f":{display}",
-            "-websocketPort",
-            str(ws_port),
-            "-rfbport",
-            "-1",
-            "-geometry",
-            geometry,
-            "-depth",
-            "24",
-            "-SecurityTypes",
-            "None",
+            "-websocketPort", str(ws_port),
+            "-rfbport", "-1",
+            "-geometry", f"{width}x{height}",
+            "-depth", "24",
+            "-SecurityTypes", "None",
             "-DisableBasicAuth",
-            "-interface",
-            "127.0.0.1",
+            "-interface", "127.0.0.1",
             "-AlwaysShared",
-            "-httpd",
-            httpd_dir,
+            "-frameRate", "5",  # Fix 1: cap encode loop; uncapped default ~60fps burns CPU even idle
+            "-httpd", httpd_dir,
         ]
         log_path = f"/tmp/xvnc-{display}.log"
         with open(log_path, "w") as lf:
             proc = subprocess.Popen(cmd, stdout=lf, stderr=lf)
-        await asyncio.sleep(1.2)  # let Xvnc bind
+        # Fix 5: poll X11 socket instead of blind sleep — Xvnc ready when socket appears
+        sock_path = f"/tmp/.X11-unix/X{display}"
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if os.path.exists(sock_path):
+                break
+            await asyncio.sleep(0.1)
+        else:
+            proc.kill()
+            raise RuntimeError(f"Xvnc display :{display} not ready after 5s")
         if proc.poll() is not None:
             raise RuntimeError(f"Xvnc died immediately on :{display}")
+        logger.info("Xvnc started display=:%d ws_port=%d pid=%d", display, ws_port, proc.pid)
         return proc
 
     async def _start_browser(
@@ -509,6 +579,22 @@ class BrowserManager:
                 f"--fingerprint-hardware-concurrency={profile.hardware_concurrency}"
             )
 
+        if not profile.headless:
+            extra_args.extend([
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                "--disable-software-rasterizer",
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                # ponytail: raster=1 thread, no CDPScreenshot surface, no audio = less idle CPU
+                "--num-raster-threads=1",
+                "--disable-features=CDPScreenshotNewSurface",
+                "--disable-gpu-memory-buffer-video-frames",
+                "--disable-accelerated-video-decode",
+                "--disable-accelerated-video-encode",
+                "--mute-audio",
+            ])
+
         env = {**os.environ, "DISPLAY": f":{display}"}
 
         logger.info(
@@ -530,10 +616,10 @@ class BrowserManager:
             viewport=viewport,
             locale=profile.locale or None,
             timezone=profile.timezone or None,
-            color_scheme=profile.color_scheme or "light",
+            color_scheme=cast(Literal["light", "dark", "no-preference"], profile.color_scheme or "light"),
             geoip=profile.geoip,
             humanize=profile.humanize,
-            human_preset=profile.human_preset or "default",
+            human_preset=cast(Literal["default", "careful"], profile.human_preset or "default"),
             env=env,
         )
 

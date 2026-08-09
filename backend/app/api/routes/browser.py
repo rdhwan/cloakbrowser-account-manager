@@ -38,7 +38,10 @@ def _profile_data(account) -> CloakProfileData:  # type: ignore[no-untyped-def]
     site_url: str | None = account.site.url if account.site else None
     if p is None:
         return CloakProfileData(
-            proxy=None, user_data_dir=None, user_agent=None, launch_args=[],
+            proxy=None,
+            user_data_dir=None,
+            user_agent=None,
+            launch_args=[],
             start_url=site_url,
         )
     proxy: str | None = None
@@ -179,6 +182,7 @@ async def rotate_proxy(
         account_id=account_id,
         label=account.label,
         cdp_url=f"ws://localhost:{state.cdp_port}" if state else "",
+        cdp_ws_url=f"ws://localhost:{state.cdp_port}" if state else "",
         cdp_http_url=f"http://localhost:{state.cdp_port}" if state else "",
         browser_status=BrowserStatus(bm.get_status(account_id)),
         idle_timeout_seconds=idle_timeout,
@@ -307,3 +311,51 @@ async def stop_all(
     bm = _bm(request)
     await asyncio.gather(*[bm.stop(a.id) for a in accounts], return_exceptions=True)
     return Message(message=f"Stopped {len(accounts)} accounts")
+
+
+@router.post("/accounts/{account_id}/vnc/start")
+async def start_vnc(
+    account_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    current_user: ApiKeyOrUser,
+):
+    account = get_account(session, account_id, current_user.id)
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    bm = _bm(request)
+    if bm.get_status(account_id) != "running":
+        raise HTTPException(status_code=409, detail="Browser not running")
+    try:
+        ws_port = await bm.start_vnc(account_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Browser not running")
+    return {"vnc_port": ws_port}
+
+
+@router.post("/accounts/{account_id}/vnc/keepalive")
+async def keepalive_vnc(
+    account_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    current_user: ApiKeyOrUser,
+):
+    account = get_account(session, account_id, current_user.id)
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    _bm(request).keepalive_vnc(account_id)
+    return {"ok": True}
+
+
+@router.delete("/accounts/{account_id}/vnc")
+async def stop_vnc(
+    account_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    current_user: ApiKeyOrUser,
+):
+    account = get_account(session, account_id, current_user.id)
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    await _bm(request).stop_vnc(account_id)
+    return {"ok": True}

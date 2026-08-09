@@ -418,8 +418,9 @@ class BrowserStatusResponse(SQLModel):
 class RotationResponse(SQLModel):
     account_id: uuid.UUID
     label: str
-    cdp_url: str        # HTTP base for connect_over_cdp(): http://host/api/v1/accounts/{id}/cdp/json
-    cdp_ws_url: str     # Full WebSocket URL with auth: ws://host/api/v1/accounts/{id}/cdp/ws?token=...
+    cdp_url: str  # HTTP base for connect_over_cdp(): http://host/api/v1/accounts/{id}/cdp/json
+    cdp_ws_url: str  # Full WebSocket URL with auth: ws://host/api/v1/accounts/{id}/cdp/ws?token=...
+    cdp_http_url: str  # HTTP base for connect_over_cdp(): http://host/api/v1/accounts/{id}/cdp/json
     browser_status: BrowserStatus
     idle_timeout_seconds: int
     idle_resets_at: datetime | None = None
