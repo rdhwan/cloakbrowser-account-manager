@@ -11,6 +11,6 @@
     "test:ui": "bun run --filter frontend test:ui"
   },
   "devDependencies": {
-    "shadcn": "^4.16.1"
+    "shadcn": "^4.16.2"
   }
 }
