@@ -186,16 +186,26 @@ GET /sites/{site_id}/rotate
 |---|---|---|
 | `site_id` | UUID | Site identifier |
 
+**Query params:**
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `wait_seconds` | int (0–30) | `0` | If >0, retry the round-robin ring until a lock is acquired or the deadline passes. `0` = single attempt, return immediately. |
+
+On success, the response includes a CDP session lock (`lock_id`, `lock_expires_at`, default TTL 120s). Renew it via `POST /accounts/{account_id}/lock/heartbeat`; release it via `POST /accounts/{account_id}/lock/release`.
+
 **Response `200` — `RotationResponse`:**
 ```json
 {
   "account_id": "uuid",
   "label": "Account A",
   "cdp_url": "/api/v1/accounts/{account_id}/cdp/ws",
+  "cdp_ws_url": "ws://host/api/v1/accounts/{account_id}/cdp/ws?token=...",
   "cdp_http_url": "/api/v1/accounts/{account_id}/cdp/json",
   "browser_status": "running",
   "idle_timeout_seconds": 300,
-  "idle_resets_at": "2026-01-01T00:05:00Z"
+  "idle_resets_at": "2026-01-01T00:05:00Z",
+  "lock_id": "uuid",
+  "lock_expires_at": "2026-01-01T00:02:00Z"
 }
 ```
 
@@ -206,7 +216,10 @@ GET /sites/{site_id}/rotate
 |---|---|
 | 400 | `rotation_enabled` is `false` on the site |
 | 404 | Site not found or no active accounts |
+| 409 | Picked account already locked (`wait_seconds=0`), or no account became available within `wait_seconds` |
 | 429 | `max_concurrency` limit reached |
+
+**Blocking behavior (`wait_seconds > 0`):** the server retries the ring every ~0.5s until a lock is acquired or the deadline passes. On timeout it returns `409`. `404`, `400`, and `429` are surfaced immediately (not retried) since they are configuration or hard-capacity states, not transient contention.
 
 ---
 
@@ -260,6 +273,25 @@ GET /sites/{site_id}/rotation/accounts
 ```
 
 `cdp_url` is `null` when browser is not running.
+
+---
+
+### Get rotation availability
+
+Returns lock-availability counts for the site's active accounts. Intended for monitoring/alerting (e.g. "pool saturated >10 min"). It is a non-atomic snapshot — do **not** use it for dispatch gating; `rotate` remains the only atomic check.
+
+```
+GET /sites/{site_id}/rotation/available
+```
+
+**Auth:** JWT **or API Key** ✓
+
+**Response `200` — `RotationAvailability`:**
+```json
+{ "total": 5, "locked": 3, "available": 2 }
+```
+
+`total` counts only `active` accounts (suspended/banned excluded).
 
 ---
 
@@ -549,8 +581,9 @@ All errors follow FastAPI's default structure:
 | Endpoint | Method | Auth | Purpose |
 |---|---|---|---|
 | `/sites/{site_id}/accounts/` | GET | JWT | Pool: list all accounts + browser status |
-| `/sites/{site_id}/rotate` | GET | JWT / **API Key** | Rotation: get next account, auto-start browser |
+| `/sites/{site_id}/rotate` | GET | JWT / **API Key** | Rotation: get next account, auto-start browser. `?wait_seconds=N` to block up to Ns |
 | `/sites/{site_id}/rotation/accounts` | GET | JWT | Rotation: status of all accounts |
+| `/sites/{site_id}/rotation/available` | GET | JWT / **API Key** | Rotation: availability counts `{total, locked, free}` |
 | `/sites/{site_id}/rotation/config` | PATCH | JWT | Rotation: update config |
 | `/accounts/{account_id}/browser/launch` | POST | JWT | Start browser |
 | `/accounts/{account_id}/browser/status` | GET | JWT | Browser status |

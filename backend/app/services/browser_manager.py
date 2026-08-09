@@ -66,12 +66,18 @@ class RuntimeState:
     display: int
     cdp_port: int
     context: Any = field(default=None, repr=False)  # BrowserContext
-    timer: asyncio.Task | None = field(default=None, repr=False)  # ponytail: Task, not TimerHandle — exceptions surface
+    timer: asyncio.Task | None = field(
+        default=None, repr=False
+    )  # ponytail: Task, not TimerHandle — exceptions surface
     timeout_seconds: int = field(default=0)
     vnc_port: int | None = field(default=None)
     vnc_proc: subprocess.Popen | None = field(default=None, repr=False)
-    vnc_timer: asyncio.Task | None = field(default=None, repr=False)  # ponytail: Task, not TimerHandle
-    is_running: bool = field(default=False)  # Fix 3: cached status flag, avoids live CDP probe
+    vnc_timer: asyncio.Task | None = field(
+        default=None, repr=False
+    )  # ponytail: Task, not TimerHandle
+    is_running: bool = field(
+        default=False
+    )  # Fix 3: cached status flag, avoids live CDP probe
 
 
 # ---------------------------------------------------------------------------
@@ -295,10 +301,15 @@ class BrowserManager:
         try:
             ws_port = 6100 + (display - 100)
             xvnc_proc = await self._start_xvnc(
-                display, ws_port, profile.screen_width or 1920, profile.screen_height or 768
+                display,
+                ws_port,
+                profile.screen_width or 1920,
+                profile.screen_height or 768,
             )
             try:
-                pid, ctx = await self._start_browser(account_id, profile, display, cdp_port)
+                pid, ctx = await self._start_browser(
+                    account_id, profile, display, cdp_port
+                )
             except Exception:
                 try:
                     xvnc_proc.kill()
@@ -312,8 +323,8 @@ class BrowserManager:
                 cdp_port=cdp_port,
                 context=ctx,
                 vnc_proc=xvnc_proc,  # Xvnc always running — owns the display
-                vnc_port=None,        # not exposed until start_vnc() called
-                is_running=True,      # Fix 3: set flag on successful start
+                vnc_port=None,  # not exposed until start_vnc() called
+                is_running=True,  # Fix 3: set flag on successful start
             )
             async with self._lock:
                 self._states[account_id] = state
@@ -357,9 +368,7 @@ class BrowserManager:
             state.vnc_timer.cancel()
             state.vnc_timer = None
 
-        for proc, label in (
-            (state.vnc_proc, "xvnc"),
-        ):
+        for proc, label in ((state.vnc_proc, "xvnc"),):
             if proc is not None:
                 try:
                     proc.terminate()
@@ -367,7 +376,9 @@ class BrowserManager:
                     if proc.poll() is None:
                         proc.kill()
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("stop %s error account=%s: %s", label, account_id, exc)
+                    logger.warning(
+                        "stop %s error account=%s: %s", label, account_id, exc
+                    )
 
     def get_status(self, account_id: UUID) -> str:
         state = self._states.get(account_id)
@@ -437,12 +448,15 @@ class BrowserManager:
             return
         if state.vnc_timer:
             state.vnc_timer.cancel()
+
         # Fix 2b: Task instead of TimerHandle — exceptions surface, stop_vnc actually runs
         async def _vnc_timeout() -> None:
             await asyncio.sleep(VNC_TIMEOUT_SECONDS)
             await self.stop_vnc(account_id)
 
-        state.vnc_timer = asyncio.create_task(_vnc_timeout(), name=f"vnc-timeout-{account_id}")
+        state.vnc_timer = asyncio.create_task(
+            _vnc_timeout(), name=f"vnc-timeout-{account_id}"
+        )
 
     # ------------------------------------------------------------------
     # Orphan cleanup
@@ -480,12 +494,15 @@ class BrowserManager:
         if timeout_seconds <= 0:
             return
         state.timeout_seconds = timeout_seconds
+
         # Fix 2a: Task instead of TimerHandle — exceptions surface, stop() actually runs
         async def _idle_timeout() -> None:
             await asyncio.sleep(timeout_seconds)
             await self.stop(account_id)
 
-        state.timer = asyncio.create_task(_idle_timeout(), name=f"idle-timeout-{account_id}")
+        state.timer = asyncio.create_task(
+            _idle_timeout(), name=f"idle-timeout-{account_id}"
+        )
 
     def reset_idle_timer(self, account_id: UUID) -> None:  # type: ignore[override]
         state = self._states.get(account_id)
@@ -510,16 +527,24 @@ class BrowserManager:
         cmd = [
             xvnc_bin,
             f":{display}",
-            "-websocketPort", str(ws_port),
-            "-rfbport", "-1",
-            "-geometry", f"{width}x{height}",
-            "-depth", "24",
-            "-SecurityTypes", "None",
+            "-websocketPort",
+            str(ws_port),
+            "-rfbport",
+            "-1",
+            "-geometry",
+            f"{width}x{height}",
+            "-depth",
+            "24",
+            "-SecurityTypes",
+            "None",
             "-DisableBasicAuth",
-            "-interface", "127.0.0.1",
+            "-interface",
+            "127.0.0.1",
             "-AlwaysShared",
-            "-frameRate", "5",  # Fix 1: cap encode loop; uncapped default ~60fps burns CPU even idle
-            "-httpd", httpd_dir,
+            "-frameRate",
+            "5",  # Fix 1: cap encode loop; uncapped default ~60fps burns CPU even idle
+            "-httpd",
+            httpd_dir,
         ]
         log_path = f"/tmp/xvnc-{display}.log"
         with open(log_path, "w") as lf:
@@ -536,7 +561,9 @@ class BrowserManager:
             raise RuntimeError(f"Xvnc display :{display} not ready after 5s")
         if proc.poll() is not None:
             raise RuntimeError(f"Xvnc died immediately on :{display}")
-        logger.info("Xvnc started display=:%d ws_port=%d pid=%d", display, ws_port, proc.pid)
+        logger.info(
+            "Xvnc started display=:%d ws_port=%d pid=%d", display, ws_port, proc.pid
+        )
         return proc
 
     async def _start_browser(
@@ -579,21 +606,21 @@ class BrowserManager:
                 f"--fingerprint-hardware-concurrency={profile.hardware_concurrency}"
             )
 
-        if not profile.headless:
-            extra_args.extend([
-                "--disable-gpu",
-                "--disable-dev-shm-usage",
-                "--disable-software-rasterizer",
-                "--disable-background-timer-throttling",
-                "--disable-renderer-backgrounding",
-                # ponytail: raster=1 thread, no CDPScreenshot surface, no audio = less idle CPU
-                "--num-raster-threads=1",
-                "--disable-features=CDPScreenshotNewSurface",
-                "--disable-gpu-memory-buffer-video-frames",
-                "--disable-accelerated-video-decode",
-                "--disable-accelerated-video-encode",
-                "--mute-audio",
-            ])
+        # if not profile.headless:
+        #     extra_args.extend([
+        #         "--disable-gpu",
+        #         "--disable-dev-shm-usage",
+        #         "--disable-software-rasterizer",
+        #         "--disable-background-timer-throttling",
+        #         "--disable-renderer-backgrounding",
+        #         # ponytail: raster=1 thread, no CDPScreenshot surface, no audio = less idle CPU
+        #         "--num-raster-threads=1",
+        #         "--disable-features=CDPScreenshotNewSurface",
+        #         "--disable-gpu-memory-buffer-video-frames",
+        #         "--disable-accelerated-video-decode",
+        #         "--disable-accelerated-video-encode",
+        #         "--mute-audio",
+        #     ])
 
         env = {**os.environ, "DISPLAY": f":{display}"}
 
@@ -616,10 +643,15 @@ class BrowserManager:
             viewport=viewport,
             locale=profile.locale or None,
             timezone=profile.timezone or None,
-            color_scheme=cast(Literal["light", "dark", "no-preference"], profile.color_scheme or "light"),
+            color_scheme=cast(
+                Literal["light", "dark", "no-preference"],
+                profile.color_scheme or "light",
+            ),
             geoip=profile.geoip,
             humanize=profile.humanize,
-            human_preset=cast(Literal["default", "careful"], profile.human_preset or "default"),
+            human_preset=cast(
+                Literal["default", "careful"], profile.human_preset or "default"
+            ),
             env=env,
         )
 

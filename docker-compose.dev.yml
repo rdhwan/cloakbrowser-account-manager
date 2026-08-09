@@ -3,13 +3,25 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile.dev
+    shm_size: 2gb
     develop:
-      
+      watch:
+        - action: sync
+          path: ./backend
+          target: /app
+          ignore:
+            - __pycache__
+            - .venv
+        - action: rebuild
+          path: backend/pyproject.toml
+        - action: rebuild
+          path: uv.lock
     env_file:
       - .env
     environment:
       ENVIRONMENT: local
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@host.docker.internal:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -18,6 +30,29 @@ services:
     volumes:
       - ./backend:/app
       - profiles:/data
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8000
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend/src
+          target: /app/src
+        - action: rebuild
+          path: frontend/package.json
 
 volumes:
   profiles:

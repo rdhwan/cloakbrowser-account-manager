@@ -279,6 +279,11 @@ async def vnc_proxy(
     import websockets
 
     vnc_port = state.vnc_port
+    if vnc_port is None:
+        # VNC session not started yet (start_vnc() not called or still racing).
+        # Close cleanly instead of crashing on ws://127.0.0.1:None.
+        await websocket.close(code=4409)
+        return
     vnc_url = f"ws://127.0.0.1:{vnc_port}/websockify"
     try:
         async with websockets.connect(

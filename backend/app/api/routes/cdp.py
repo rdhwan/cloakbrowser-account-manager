@@ -150,7 +150,7 @@ async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  #
         except (WebSocketDisconnect, ConnectionResetError):
             logger.debug("CDP c→b disconnected after %d msgs", c2b_count)
         except Exception as exc:
-            logger.debug("CDP c→b closed after %d msgs: %s", c2b_count, exc)
+            logger.warning("CDP c→b closed after %d msgs: %s", c2b_count, exc)
 
     async def backend_to_client() -> None:
         nonlocal b2c_count
@@ -166,7 +166,7 @@ async def _cdp_pipe(client_ws: WebSocket, backend_ws, reset_fn=None) -> None:  #
         except (WebSocketDisconnect, ConnectionResetError):
             logger.debug("CDP b→c disconnected after %d msgs", b2c_count)
         except Exception as exc:
-            logger.debug("CDP b→c closed after %d msgs: %s", b2c_count, exc)
+            logger.warning("CDP b→c closed after %d msgs: %s", b2c_count, exc)
 
     c2b = asyncio.create_task(client_to_backend(), name="cdp-c2b")  # Fix 4: named task, exceptions surface
     b2c = asyncio.create_task(backend_to_client(), name="cdp-b2c")
@@ -234,7 +234,12 @@ async def cdp_ws_browser(
             "webSocketDebuggerUrl", f"ws://localhost:{state.cdp_port}/json/version"
         )
         logger.info("CDP WS connecting backend account=%s ws_url=%s", account_id, ws_url)
-        async with websockets.connect(ws_url) as backend_ws:
+        async with websockets.connect(
+            ws_url,
+            max_size=None,        # CDP messages can be many MB (page.content(), DOM snapshots)
+            ping_interval=None,   # DevTools backend has no WS ping/pong
+            ping_timeout=None,
+        ) as backend_ws:
             logger.info("CDP WS backend connected account=%s — piping", account_id)
             bm.reset_idle_timer(account_id)
             await _cdp_pipe(
@@ -292,7 +297,12 @@ async def cdp_ws_page(
     try:
         ws_url = f"ws://localhost:{state.cdp_port}/devtools/page/{page_id}"
         logger.info("CDP page connecting backend account=%s ws_url=%s", account_id, ws_url)
-        async with websockets.connect(ws_url) as backend_ws:
+        async with websockets.connect(
+            ws_url,
+            max_size=None,        # CDP messages can be many MB (page.content(), DOM snapshots)
+            ping_interval=None,   # DevTools backend has no WS ping/pong
+            ping_timeout=None,
+        ) as backend_ws:
             logger.info("CDP page backend connected account=%s page=%s — piping", account_id, page_id)
             bm.reset_idle_timer(account_id)
             await _cdp_pipe(

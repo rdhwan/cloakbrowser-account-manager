@@ -24,6 +24,7 @@ dependencies = [
     "websockets>=12.0,<13.0",
     "playwright>=1.44,<2",
     "cloakbrowser[geoip]>=0.5.3",
+    "redis[asyncio]>=5.0.0,<6.0.0",
 ]
 
 [dependency-groups]
@@ -33,6 +34,8 @@ dev = [
     "ruff<1.0.0,>=0.2.2",
     "prek>=0.2.24,<1.0.0",
     "coverage<8.0.0,>=7.4.3",
+    "fakeredis>=2.23.0,<3.0.0",
+    "lupa>=2.0",
 ]
 
 [build-system]

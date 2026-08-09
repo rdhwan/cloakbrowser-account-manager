@@ -424,6 +424,8 @@ class RotationResponse(SQLModel):
     browser_status: BrowserStatus
     idle_timeout_seconds: int
     idle_resets_at: datetime | None = None
+    lock_id: str | None = None
+    lock_expires_at: datetime | None = None
 
 
 class RotationAccountStatus(SQLModel):
@@ -432,6 +434,12 @@ class RotationAccountStatus(SQLModel):
     status: AccountStatus
     browser_status: BrowserStatus
     cdp_url: str | None = None
+
+
+class RotationAvailability(SQLModel):
+    total: int
+    locked: int
+    available: int
 
 
 # ---------------------------------------------------------------------------

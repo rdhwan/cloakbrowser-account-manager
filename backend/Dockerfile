@@ -35,33 +35,29 @@ RUN wget -q https://github.com/kasmtech/KasmVNC/releases/download/v1.3.3/kasmvnc
     && rm kasmvncserver_bookworm_1.3.3_${TARGETARCH}.deb \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.4 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /uvx /bin/
 
 WORKDIR /app
 
-# Deps layer — cached until pyproject.toml/uv.lock change
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --frozen --no-dev --no-install-workspace
+# Create appuser early so playwright and cloakbrowser installs run as correct user
+RUN useradd -m -u 1001 appuser
 
-# App code
+# App code — single sync, no split needed for this workspace layout
 COPY . .
 
-# Full sync with workspace
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --frozen --no-dev
 
-# Playwright chromium
+# Playwright chromium — still root, installs system-wide browser binaries
 RUN playwright install chromium --with-deps
 
-# Pre-download CloakBrowser binary
-RUN python -c "from cloakbrowser.download import ensure_binary; ensure_binary()"
-
-RUN useradd -m -u 1001 appuser && chown -R appuser /app
+# Hand ownership to appuser before switching
+RUN chown -R appuser /app
 USER appuser
+ENV HOME=/home/appuser
+
+# CloakBrowser binary now lands in /home/appuser/.local (appuser-owned)
+RUN python -c "from cloakbrowser.download import ensure_binary; ensure_binary()"
 
 EXPOSE 8000
 

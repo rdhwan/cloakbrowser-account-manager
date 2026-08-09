@@ -71,6 +71,9 @@ class Settings(BaseSettings):
 
     ENCRYPTION_KEY: str = ""  # Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     DATA_DIR: str = "/data"
+    REDIS_URL: str = "redis://localhost:6379/0"
+    CDP_LOCK_TTL_SECONDS: int = 120
+    CDP_LOCK_KEY_PREFIX: str = "cdp_lock"
 
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":

@@ -1,53 +1,79 @@
 services:
-  db:
-    image: postgres:16
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:?required}
-      POSTGRES_USER: ${POSTGRES_USER:?required}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+  # db:
+  #   image: postgres:16
+  #   environment:
+  #     POSTGRES_DB: ${POSTGRES_DB:?required}
+  #     POSTGRES_USER: ${POSTGRES_USER:?required}
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+  #   volumes:
+  #     - db_data:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD:?required}
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
   backend:
     build: ./backend
+    shm_size: 2gb
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       SECRET_KEY: ${SECRET_KEY:?required}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?required}
       DATA_DIR: /data
       ENVIRONMENT: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - profiles:/data
-    depends_on:
-      db:
-        condition: service_healthy
+    ports:
+      - "8004:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # depends_on:
+    #   db:
+    #     condition: service_healthy
+    #   redis:
+    #     condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "4.0"
-          memory: 12G
-        reservations:
-          cpus: "1.0"
-          memory: 2G
+    # deploy:
+    #   resources:
+    #     limits:
+    #       cpus: "4.0"
+    #       memory: 12G
+    #     reservations:
+    #       cpus: "1.0"
+    #       memory: 2G
+    restart: unless-stopped
 
   nginx:
     build: ./frontend
     ports:
-      - "80:80"
+      - "8003:80"
     depends_on:
       - backend
+    restart: unless-stopped
 
 volumes:
-  db_data:
+  # db_data:
   profiles:
+  redis_data:

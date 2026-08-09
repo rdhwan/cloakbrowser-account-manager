@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.routes import accounts, admin, api_keys, browser, cdp, clipboard, health, login, private, profiles, rotation, sites, users, utils, vnc
+from app.api.routes import accounts, admin, api_keys, browser, cdp, clipboard, health, lock, login, private, profiles, rotation, sites, users, utils, vnc
 from app.core.config import settings
 
 api_router = APIRouter()
@@ -17,6 +17,7 @@ api_router.include_router(api_keys.router)
 api_router.include_router(cdp.router)
 api_router.include_router(clipboard.router)
 api_router.include_router(rotation.router)
+api_router.include_router(lock.router)
 api_router.include_router(admin.router)
 
 if settings.ENVIRONMENT == "local":
